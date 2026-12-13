@@ -40,8 +40,100 @@ const STATUS_STEPS = [
 const formatCurrency = (value) =>
   new Intl.NumberFormat("id-ID").format(value || 0);
 
+function formatSizeBreakdown(sizeBreakdown) {
+  if (!sizeBreakdown || typeof sizeBreakdown !== "object") return "-";
+  const entries = Object.entries(sizeBreakdown)
+    .map(([sz, info]) => {
+      const qty =
+        typeof info === "object" && info !== null ? Number(info.qty) : Number(info);
+      return qty > 0 ? `${sz} (${qty})` : null;
+    })
+    .filter(Boolean);
+  return entries.length > 0 ? entries.join(", ") : "-";
+}
+
+function getSleeveDescription(sleeveType) {
+  const s = String(sleeveType || "").toLowerCase();
+  if (s.includes("short")) return "Lengan Pendek";
+  if (s.includes("long")) return "Lengan Panjang";
+  if (s.includes("raglan")) return "Lengan Raglan";
+  return "";
+}
+
+function parseItemPrintNotes(customPrintNotes) {
+  if (!customPrintNotes || typeof customPrintNotes !== "string") {
+    return { savedMethod: null, savedCustomPos: null, savedSourceColor: null };
+  }
+  const segments = customPrintNotes.split("|").map((s) => s.trim());
+  let savedMethod = null;
+  let savedCustomPos = null;
+  let savedSourceColor = null;
+
+  for (const seg of segments) {
+    const lower = seg.toLowerCase();
+    if (lower.startsWith("metode:")) {
+      savedMethod = seg.slice(7).trim();
+    } else if (lower.startsWith("posisi kustom:")) {
+      savedCustomPos = seg.slice(14).trim();
+    } else if (lower.startsWith("warna sumber:")) {
+      savedSourceColor = seg.slice(13).trim();
+    }
+  }
+
+  return { savedMethod, savedCustomPos, savedSourceColor };
+}
+
+function normalizeOrderItem(rawItem, fallbackDeadline = "-") {
+  const { savedMethod, savedCustomPos, savedSourceColor } = parseItemPrintNotes(
+    rawItem?.custom_print_notes
+  );
+
+  const baseName = rawItem?.product_name || rawItem?.productName || "Produk Custom";
+  const material = rawItem?.material || "";
+  const fullName = material ? `${baseName} ${material}` : baseName;
+  const color = rawItem?.color_name || rawItem?.color || savedSourceColor || "Standar";
+  const sleeveType = rawItem?.sleeve_type || rawItem?.sleeveType || "None";
+  const sleeveDesc = rawItem?.sleeveDesc || getSleeveDescription(sleeveType);
+  const method = rawItem?.custom_method || rawItem?.method || savedMethod || "Sablon DTF";
+  const quantity = Number(rawItem?.total_qty ?? rawItem?.quantity) || 0;
+  const sizes =
+    typeof rawItem?.sizes === "string"
+      ? rawItem.sizes
+      : formatSizeBreakdown(rawItem?.size_breakdown);
+  const printPosition = rawItem?.print_code || rawItem?.printPosition || "A.custom";
+  const customPosition =
+    printPosition === "A.custom"
+      ? savedCustomPos ||
+        rawItem?.print_details ||
+        rawItem?.customPosition ||
+        "posisi kustom lainnya"
+      : rawItem?.print_details ||
+        rawItem?.customPosition ||
+        `Katalog Posisi ${printPosition}`;
+
+  return {
+    ...rawItem,
+    id: rawItem?.id,
+    productName: fullName,
+    material: material || "-",
+    color,
+    sleeveType,
+    sleeveDesc,
+    method,
+    quantity,
+    sizes,
+    deadline: rawItem?.deadline || fallbackDeadline,
+    printPosition,
+    customPosition,
+  };
+}
+
 function mapOrderToView(order) {
-  const firstItem = Array.isArray(order?.items) ? order.items[0] || {} : {};
+  const rawItems = Array.isArray(order?.items) ? order.items : [];
+  const firstItem = rawItems[0] || {};
+  const deadlineValue = order?.deadline || "-";
+  const normalizedItems = rawItems.map((it) => normalizeOrderItem(it, deadlineValue));
+
   return {
     id: order?.id || "-",
     date: order?.date || "-",
@@ -49,7 +141,7 @@ function mapOrderToView(order) {
     contact: order?.contact || "-",
     phone: order?.phone || "-",
     address: order?.address || "-",
-    productName: order?.productName || "-",
+    productName: order?.productName || firstItem.product_name || "-",
     material: order?.material || firstItem.material || "-",
     method: order?.method || "-",
     color: order?.color || "-",
@@ -66,7 +158,7 @@ function mapOrderToView(order) {
     total: order?.total ?? 0,
     dpPaid: order?.dpPaid ?? 0,
     status: order?.status || "Quotation",
-    deadline: order?.deadline || "-",
+    deadline: deadlineValue,
     aiEstimationDays: order?.aiEstimationDays ?? 0,
     aiFinishDate: order?.aiFinishDate || "-",
     aiDiffText: order?.aiDiffText || "-",
@@ -76,7 +168,7 @@ function mapOrderToView(order) {
     aiPredictionStatus:
       order?.aiPredictionStatus || (order?.aiEstimationDays ? "COMPLETED" : "PENDING"),
     aiPredictionMessage: order?.aiPredictionMessage || "",
-    items: Array.isArray(order?.items) ? order.items : [],
+    items: normalizedItems,
   };
 }
 
@@ -122,7 +214,9 @@ export default function OrderDetailPage({ order, onBack, onUpdateOrder }) {
   const predictionLoading = currentOrder.aiPredictionStatus === "PENDING";
 
   useEffect(() => {
-    if (!order?.id || !["PENDING", "UNSUPPORTED"].includes(currentOrder.aiPredictionStatus)) return undefined;
+    if (!order?.id || !["PENDING", "UNSUPPORTED"].includes(currentOrder.aiPredictionStatus)) {
+      return undefined;
+    }
     let cancelled = false;
     orderApi
       .predictDuration(order.id)
@@ -316,10 +410,25 @@ export default function OrderDetailPage({ order, onBack, onUpdateOrder }) {
     }
   };
 
-  const resolvedMaterial =
-    currentOrder.material && currentOrder.material !== "-"
-      ? currentOrder.material
-      : currentOrder.items?.[0]?.material || "-";
+  const displayItems =
+    currentOrder.items.length > 0
+      ? currentOrder.items
+      : [
+          {
+            id: "fallback-item",
+            productName: currentOrder.productName,
+            material: currentOrder.material,
+            color: currentOrder.color,
+            sleeveType: currentOrder.sleeveType,
+            sleeveDesc: currentOrder.sleeveDesc,
+            method: currentOrder.method,
+            quantity: currentOrder.quantity,
+            sizes: currentOrder.sizes,
+            deadline: currentOrder.deadline,
+            printPosition: currentOrder.printPosition,
+            customPosition: currentOrder.customPosition,
+          },
+        ];
 
   return (
     <PageTransition className="detail-page">
@@ -417,71 +526,87 @@ export default function OrderDetailPage({ order, onBack, onUpdateOrder }) {
             <div className="detail-card-head">
               <div>
                 <h2>Rincian produk</h2>
-                <p>Produk dan spesifikasi pesanan</p>
+                <p>
+                  {displayItems.length > 1
+                    ? `${displayItems.length} item produk dalam pesanan ini`
+                    : "Produk dan spesifikasi pesanan"}
+                </p>
               </div>
               <span className="pill-qty">{currentOrder.quantity} pcs</span>
             </div>
 
-            <div className="product-highlight-box">
-              <div className="product-highlight-left">
-                <div className="product-icon-box">
-                  <Package size={18} />
-                </div>
-                <div>
-                  <strong>{currentOrder.productName}</strong>
-                  <span>
-                    {currentOrder.method} • {currentOrder.color} •{" "}
-                    {currentOrder.sleeveType}
+            {displayItems.map((prod, idx) => (
+              <div
+                key={prod.id || `${prod.productName}-${idx}`}
+                className={idx > 0 ? "mt-6 pt-6 border-t border-gray-100" : ""}
+              >
+                <div className="product-highlight-box">
+                  <div className="product-highlight-left">
+                    <div className="product-icon-box">
+                      <Package size={18} />
+                    </div>
+                    <div>
+                      <strong>
+                        {displayItems.length > 1
+                          ? `${idx + 1}. ${prod.productName}`
+                          : prod.productName}
+                      </strong>
+                      <span>
+                        {prod.method} • {prod.color} • {prod.sleeveType}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="product-highlight-qty">
+                    {prod.quantity} pcs
                   </span>
                 </div>
-              </div>
-              <span className="product-highlight-qty">
-                {currentOrder.quantity} pcs
-              </span>
-            </div>
 
-            <div className="spec-grid">
-              <div>
-                <span className="meta-label">Bahan / Material</span>
-                <span className="meta-value">{resolvedMaterial}</span>
-              </div>
-              <div>
-                <span className="meta-label">Warna</span>
-                <span className="meta-value">{currentOrder.color}</span>
-              </div>
-              <div>
-                <span className="meta-label">Tipe Sleeve</span>
-                <span className="meta-value">
-                  {currentOrder.sleeveType}{" "}
-                  <small style={{ color: "#8D98A7", fontWeight: 500 }}>
-                    {currentOrder.sleeveDesc}
-                  </small>
-                </span>
-              </div>
+                <div className="spec-grid">
+                  <div>
+                    <span className="meta-label">Bahan / Material</span>
+                    <span className="meta-value">{prod.material}</span>
+                  </div>
+                  <div>
+                    <span className="meta-label">Warna</span>
+                    <span className="meta-value">{prod.color}</span>
+                  </div>
+                  <div>
+                    <span className="meta-label">Tipe Sleeve</span>
+                    <span className="meta-value">
+                      {prod.sleeveType}{" "}
+                      {prod.sleeveDesc ? (
+                        <small style={{ color: "#8D98A7", fontWeight: 500 }}>
+                          {prod.sleeveDesc}
+                        </small>
+                      ) : null}
+                    </span>
+                  </div>
 
-              <div>
-                <span className="meta-label">Metode</span>
-                <span className="meta-value">{currentOrder.method}</span>
-              </div>
-              <div>
-                <span className="meta-label">Ukuran</span>
-                <span className="meta-value">{currentOrder.sizes}</span>
-              </div>
-              <div>
-                <span className="meta-label">Deadline</span>
-                <span className="meta-value">{currentOrder.deadline}</span>
-              </div>
+                  <div>
+                    <span className="meta-label">Metode</span>
+                    <span className="meta-value">{prod.method}</span>
+                  </div>
+                  <div>
+                    <span className="meta-label">Ukuran</span>
+                    <span className="meta-value">{prod.sizes}</span>
+                  </div>
+                  <div>
+                    <span className="meta-label">Deadline</span>
+                    <span className="meta-value">{prod.deadline}</span>
+                  </div>
 
-              <div className="span-2">
-                <span className="meta-label">Posisi Sablon / Custom</span>
-                <span className="meta-value">
-                  <span className="spec-badge-a2">
-                    {currentOrder.printPosition || "A2"}
-                  </span>
-                  {currentOrder.customPosition}
-                </span>
+                  <div className="span-2">
+                    <span className="meta-label">Posisi Sablon / Custom</span>
+                    <span className="meta-value">
+                      <span className="spec-badge-a2">
+                        {prod.printPosition || "A2"}
+                      </span>
+                      {prod.customPosition}
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
+            ))}
 
             <div className="notes-box">
               <span className="meta-label">Catatan pesanan</span>

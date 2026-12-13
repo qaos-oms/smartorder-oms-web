@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import AuthLayout from '../components/AuthLayout';
-import { useAuth } from '../context/useAuth';
+import AuthLayout from '../../../components/AuthLayout';
+import { useAuth } from '../../../context/useAuth';
 
 function EyeIcon({ open }) {
   if (open) {

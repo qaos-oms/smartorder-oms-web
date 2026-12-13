@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import AuthLayout from '../components/AuthLayout';
-import { authApi } from '../services/api';
+import AuthLayout from '../../../components/AuthLayout';
+import { authApi } from '../../../services/api';
 
 export default function ResetPasswordPage() {
   const [searchParams] = useSearchParams();

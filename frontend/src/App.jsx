@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./context/useAuth";
-import LoginPage from "./pages/LoginPage";
-import ForgotPasswordPage from "./pages/ForgotPasswordPage";
-import ResetPasswordPage from "./pages/ResetPasswordPage";
+import LoginPage from "./features/auth/pages/LoginPage";
+import ForgotPasswordPage from "./features/auth/pages/ForgotPasswordPage";
+import ResetPasswordPage from "./features/auth/pages/ResetPasswordPage";
 import MainLayout from "./components/layout/MainLayout";
 import DashboardPage from "./features/dashboard/pages/DashboardPage";
 import OrderListPage from "./features/orders/pages/OrderListPage";
@@ -11,7 +11,7 @@ import OrderDetailPage from "./features/orders/pages/OrderDetailPage";
 import DocumentsPage from "./features/documents/pages/DocumentsPage";
 import CatalogPage from "./features/catalog/pages/CatalogPage";
 import CreateOrderModal from "./features/orders/components/CreateOrderModal";
-import SettingsPage from "./pages/SettingsPage";
+import SettingsPage from "./features/settings/pages/SettingsPage";
 import { orderApi } from "./services/orderService";
 import "./App.css";
 

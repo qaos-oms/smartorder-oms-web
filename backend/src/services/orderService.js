@@ -5,6 +5,46 @@ function parseDateInputToIso(dateStr) {
   const value = String(dateStr).trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
 }
+
+function parseFlexibleDateInputToIso(dateStr) {
+  if (!dateStr) return null;
+  const trimmed = String(dateStr).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return trimmed;
+  }
+  const months = {
+    jan: "01",
+    feb: "02",
+    mar: "03",
+    apr: "04",
+    mei: "05",
+    may: "05",
+    jun: "06",
+    jul: "07",
+    agu: "08",
+    aug: "08",
+    sep: "09",
+    okt: "10",
+    oct: "10",
+    nov: "11",
+    des: "12",
+    dec: "12",
+  };
+  const parts = trimmed.split(/\s+/);
+  if (parts.length === 3) {
+    const day = parts[0].padStart(2, "0");
+    const month = months[parts[1].toLowerCase().slice(0, 3)];
+    const year = parts[2];
+    if (month && /^\d{4}$/.test(year)) {
+      return `${year}-${month}-${day}`;
+    }
+  }
+  const parsed = new Date(trimmed);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toISOString().slice(0, 10);
+  }
+  return null;
+}
 async function getOrderCatalog() {
   try {
   const [productsRes, printConfigsRes, colorsRes, sleevesRes, methodsRes,
@@ -116,6 +156,417 @@ async function getOrderCatalog() {
 
 // GET /api/orders
 
+function parseItemQuantities(item) {
+  const counts = new Map();
+  const addQty = (rawCode, rawQty) => {
+    const code = String(rawCode || "").trim();
+    const qty = Number(rawQty) || 0;
+    if (code && qty > 0) {
+      counts.set(code, (counts.get(code) || 0) + qty);
+    }
+  };
+
+  if (item?.quantities && typeof item.quantities === "object") {
+    for (const [code, qty] of Object.entries(item.quantities)) {
+      addQty(code, qty);
+    }
+  } else if (item?.size_breakdown && typeof item.size_breakdown === "object") {
+    for (const [code, info] of Object.entries(item.size_breakdown)) {
+      const qty = typeof info === "object" && info !== null ? info.qty : info;
+      addQty(code, qty);
+    }
+  } else if (item?.sizes) {
+    for (const part of String(item.sizes).split(",")) {
+      const match = part.trim().match(/^([A-Za-z0-9\s]+?)\s*\((\d+)\)$/);
+      if (match) addQty(match[1], match[2]);
+    }
+  }
+
+  return Array.from(counts.entries());
+}
+
+function buildCustomPrintNotes(item, printCode, fallbackNotes = null) {
+  const method = String(item.custom_method || item.method || "").trim();
+  const customPos = String(item.customPosition || item.print_details || "").trim();
+  const baseSegments = String(item.custom_print_notes || fallbackNotes || "")
+    .split("|")
+    .map((s) => s.trim())
+    .filter(
+      (s) =>
+        s &&
+        !s.toLowerCase().startsWith("metode:") &&
+        !s.toLowerCase().startsWith("posisi kustom:")
+    );
+
+  const noteParts = [];
+  if (method) noteParts.push(`Metode: ${method}`);
+  if (printCode === "A.custom" && customPos) {
+    noteParts.push(`Posisi Kustom: ${customPos}`);
+  }
+  const merged = [...noteParts, ...baseSegments];
+  return merged.length > 0 ? merged.join(" | ") : null;
+}
+
+async function resolveItemColorId(client, item, fallbackColorId = null) {
+  if (item.color_id !== undefined) {
+    return item.color_id ? Number(item.color_id) : null;
+  }
+  const colorName = String(item.color_name || item.color || "").trim();
+  if (colorName) {
+    const foundColor = await client.query(
+      "SELECT id FROM colors WHERE LOWER(name) = LOWER($1) LIMIT 1",
+      [colorName]
+    );
+    if (foundColor.rows.length) return foundColor.rows[0].id;
+  }
+  return fallbackColorId;
+}
+
+async function resolveNoneSleeveIdForProduct(client, productId, materialId) {
+  if (productId && materialId) {
+    const pasNoneRes = await client.query(
+      `SELECT pas.sleeve_type_id
+       FROM product_available_sizes pas
+       LEFT JOIN sleeve_types st ON st.id = pas.sleeve_type_id
+       WHERE pas.product_id = $1 AND pas.material_id = $2
+         AND (pas.sleeve_type_id IS NULL OR LOWER(st.name) IN ('none', 'na'))
+       ORDER BY pas.sleeve_type_id NULLS LAST
+       LIMIT 1`,
+      [productId, materialId]
+    );
+    if (pasNoneRes.rows.length) {
+      return pasNoneRes.rows[0].sleeve_type_id;
+    }
+  }
+  const noneRes = await client.query(
+    `SELECT id FROM sleeve_types WHERE LOWER(name) = 'none' LIMIT 1`
+  );
+  return noneRes.rows.length ? noneRes.rows[0].id : null;
+}
+
+async function resolveItemSleeveId(client, item, productId, materialId, fallbackSleeveId = null) {
+  if (item.sleeve_type_id !== undefined) {
+    if (!item.sleeve_type_id || item.sleeve_type_id === "none") {
+      return resolveNoneSleeveIdForProduct(client, productId, materialId);
+    }
+    return Number(item.sleeve_type_id);
+  }
+  const sleeveName = String(item.sleeve_type || item.sleeveType || item.sleeve || "").trim();
+  if (sleeveName) {
+    if (sleeveName.toLowerCase() === "none") {
+      return resolveNoneSleeveIdForProduct(client, productId, materialId);
+    }
+    const foundSleeve = await client.query(
+      "SELECT id FROM sleeve_types WHERE LOWER(name) = LOWER($1) LIMIT 1",
+      [sleeveName]
+    );
+    if (foundSleeve.rows.length) return foundSleeve.rows[0].id;
+  }
+  return fallbackSleeveId;
+}
+
+async function resolveItemPrintConfig(client, item, productId, fallbackConfigId = null) {
+  let printConfigId =
+    item.print_config_id !== undefined
+      ? item.print_config_id
+        ? Number(item.print_config_id)
+        : null
+      : fallbackConfigId;
+
+  const printCode = String(item.print_code || item.printPosition || item.print_position || "").trim();
+  if (!printConfigId && printCode && productId) {
+    const method = String(item.custom_method || item.method || "").trim();
+    const foundCfg = await client.query(
+      `SELECT ppc.print_config_id AS id, cfg.customization_code
+       FROM product_print_configs ppc
+       JOIN print_configs cfg ON cfg.id = ppc.print_config_id
+       WHERE ppc.product_id = $1
+         AND LOWER(cfg.customization_code) = LOWER($2)
+         AND ($3 = '' OR LOWER(cfg.custom_method) = LOWER($3))
+       LIMIT 1`,
+      [productId, printCode, method]
+    );
+    if (foundCfg.rows.length) {
+      printConfigId = foundCfg.rows[0].id;
+    }
+  }
+
+  let resolvedCode = printCode;
+  if (printConfigId && !resolvedCode) {
+    const cfgRes = await client.query(
+      `SELECT customization_code FROM print_configs WHERE id = $1 LIMIT 1`,
+      [printConfigId]
+    );
+    if (cfgRes.rows.length) resolvedCode = cfgRes.rows[0].customization_code;
+  }
+
+  return { printConfigId, printCode: resolvedCode || null };
+}
+
+function buildExistingLineKey(productId, materialId, colorId, sleeveTypeId, printConfigId, sizeId) {
+  return [
+    productId || 0,
+    materialId || 0,
+    colorId || 0,
+    sleeveTypeId || 0,
+    printConfigId || 0,
+    sizeId || 0,
+  ].join(":");
+}
+
+async function prepareOrderItems(client, items, options = {}) {
+  const { requireActiveProduct = true, existingRows = [] } = options;
+  const existingByKey = new Map();
+  const existingPairSet = new Set();
+  const existingColorSet = new Set();
+
+  for (const row of existingRows) {
+    existingPairSet.add(`${row.product_id}:${row.material_id}`);
+    if (row.color_id) existingColorSet.add(`${row.product_id}:${row.color_id}`);
+    existingByKey.set(
+      buildExistingLineKey(
+        row.product_id,
+        row.material_id,
+        row.color_id,
+        row.sleeve_type_id,
+        row.print_config_id,
+        row.size_id
+      ),
+      row
+    );
+  }
+
+  let subtotal = 0;
+  const preparedItems = [];
+
+  for (const [itemIndex, item] of items.entries()) {
+    const productId = Number(item.product_id);
+    const materialId = Number(item.material_id);
+    const quantities = parseItemQuantities(item);
+    const totalQuantity = quantities.reduce((sum, [, qty]) => sum + Number(qty), 0);
+
+    if (!productId || !materialId || !totalQuantity) {
+      throw Object.assign(
+        new Error(`Lengkapi produk, bahan, dan kuantitas pada item ${itemIndex + 1}.`),
+        { status: 400 }
+      );
+    }
+
+    const isExistingPair = existingPairSet.has(`${productId}:${materialId}`);
+    const productRes = await client.query(
+      `SELECT p.min_grosir_qty, p.name AS product_name
+       FROM products p
+       JOIN product_materials pm ON pm.product_id = p.id AND pm.material_id = $2
+       WHERE p.id = $1 ${requireActiveProduct && !isExistingPair ? "AND p.is_active = true" : ""}`,
+      [productId, materialId]
+    );
+    if (productRes.rows.length === 0) {
+      throw Object.assign(
+        new Error(`Produk atau bahan pada item ${itemIndex + 1} tidak tersedia.`),
+        { status: 400 }
+      );
+    }
+
+    const colorId = await resolveItemColorId(client, item, null);
+    if (colorId && !existingColorSet.has(`${productId}:${colorId}`)) {
+      const colorRes = await client.query(
+        `SELECT 1 FROM product_colors WHERE product_id = $1 AND color_id = $2`,
+        [productId, colorId]
+      );
+      if (colorRes.rows.length === 0) {
+        throw Object.assign(
+          new Error(`Warna pada item ${itemIndex + 1} tidak tersedia untuk produk ini.`),
+          { status: 400 }
+        );
+      }
+    }
+
+    const sleeveTypeId = await resolveItemSleeveId(
+      client,
+      item,
+      productId,
+      materialId,
+      null
+    );
+    const { printConfigId, printCode } = await resolveItemPrintConfig(
+      client,
+      item,
+      productId,
+      null
+    );
+
+    if (printConfigId) {
+      const configRes = await client.query(
+        `SELECT 1 FROM product_print_configs
+         WHERE product_id = $1 AND print_config_id = $2 AND is_active = true`,
+        [productId, printConfigId]
+      );
+      if (configRes.rows.length === 0) {
+        throw Object.assign(
+          new Error(`Metode cetak item ${itemIndex + 1} tidak sesuai dengan produk.`),
+          { status: 400 }
+        );
+      }
+    }
+
+    const priceTier =
+      totalQuantity >= Number(productRes.rows[0].min_grosir_qty) ? "GROSIR" : "SATUAN";
+    const manualPrice =
+      item.manual_unit_price !== "" && item.manual_unit_price != null
+        ? Number(item.manual_unit_price)
+        : null;
+    const overrideReason = String(item.price_override_reason || "").trim();
+    if (
+      manualPrice !== null &&
+      (!Number.isFinite(manualPrice) || manualPrice < 0 || !overrideReason)
+    ) {
+      throw Object.assign(
+        new Error(`Harga manual dan alasan perubahan wajib valid pada item ${itemIndex + 1}.`),
+        { status: 400 }
+      );
+    }
+
+    const customPrintNotes = buildCustomPrintNotes(item, printCode);
+    const preparedLines = [];
+
+    for (const [sizeCode, qty] of quantities) {
+      let sizeRes = await client.query(
+        `SELECT s.id FROM product_available_sizes pas
+         JOIN sizes s ON s.id = pas.size_id
+         WHERE pas.product_id = $1 AND pas.material_id = $2
+           AND pas.sleeve_type_id IS NOT DISTINCT FROM $3 AND LOWER(s.code) = LOWER($4)
+         LIMIT 1`,
+        [productId, materialId, sleeveTypeId, sizeCode]
+      );
+      if (!sizeRes.rows.length && !requireActiveProduct) {
+        sizeRes = await client.query(
+          `SELECT id FROM sizes WHERE LOWER(code) = LOWER($1) LIMIT 1`,
+          [sizeCode]
+        );
+      }
+      if (!sizeRes.rows.length) {
+        throw Object.assign(
+          new Error(`Ukuran ${sizeCode} tidak tersedia pada item ${itemIndex + 1}.`),
+          { status: 400 }
+        );
+      }
+      const sizeId = sizeRes.rows[0].id;
+      const existingRow = existingByKey.get(
+        buildExistingLineKey(
+          productId,
+          materialId,
+          colorId,
+          sleeveTypeId,
+          printConfigId,
+          sizeId
+        )
+      );
+
+      let unitPrice = manualPrice;
+      let isCustom = manualPrice !== null;
+      let lineOverrideReason = manualPrice !== null ? overrideReason : null;
+
+      if (unitPrice === null) {
+        const ruleRes = await client.query(
+          `SELECT selling_price FROM product_price_rules
+           WHERE product_id = $1 AND material_id = $2
+             AND sleeve_type_id IS NOT DISTINCT FROM $3
+             AND size_id = $4 AND print_config_id IS NOT DISTINCT FROM $5
+             AND price_tier = $6
+           LIMIT 1`,
+          [productId, materialId, sleeveTypeId, sizeId, printConfigId, priceTier]
+        );
+        if (ruleRes.rows.length) {
+          unitPrice = Number(ruleRes.rows[0].selling_price);
+        } else if (!requireActiveProduct && existingRow) {
+          unitPrice = Number(existingRow.unit_price);
+          isCustom = Boolean(existingRow.is_custom);
+          lineOverrideReason = existingRow.price_override_reason || null;
+        } else {
+          throw Object.assign(
+            new Error(
+              `Harga katalog untuk ukuran ${sizeCode} pada item ${itemIndex + 1} belum tersedia. Isi harga manual beserta alasannya.`
+            ),
+            { status: 400 }
+          );
+        }
+      }
+
+      const lineTotal = unitPrice * qty;
+      subtotal += lineTotal;
+      preparedLines.push({
+        sizeId,
+        sizeCode,
+        quantity: qty,
+        unitPrice,
+        lineTotal,
+        isCustom,
+        overrideReason: lineOverrideReason,
+      });
+    }
+
+    preparedItems.push({
+      item,
+      productId,
+      materialId,
+      colorId,
+      printConfigId,
+      printPosition: item.print_position || item.printPosition || printCode || null,
+      sleeveTypeId,
+      priceTier,
+      customPrintNotes,
+      preparedLines,
+    });
+  }
+
+  return { subtotal, preparedItems };
+}
+
+async function insertPreparedOrderItems(client, orderId, preparedItems) {
+  for (const {
+    item,
+    productId,
+    materialId,
+    colorId,
+    printConfigId,
+    printPosition,
+    sleeveTypeId,
+    priceTier,
+    customPrintNotes,
+    preparedLines,
+  } of preparedItems) {
+    for (const line of preparedLines) {
+      await client.query(
+        `INSERT INTO order_items (
+           order_id, product_id, material_id, color_id, print_config_id,
+           sleeve_type_id, size_id, quantity, price_tier, is_custom,
+           unit_price, line_total, price_override_reason, print_position,
+           design_size, design_link, custom_print_notes
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+        [
+          orderId,
+          productId,
+          materialId,
+          colorId,
+          printConfigId,
+          sleeveTypeId,
+          line.sizeId,
+          line.quantity,
+          priceTier,
+          line.isCustom,
+          line.unitPrice,
+          line.lineTotal,
+          line.overrideReason,
+          printPosition,
+          item.design_size || null,
+          item.design_link || null,
+          customPrintNotes,
+        ]
+      );
+    }
+  }
+}
+
 async function createOrder(body) {
   const client = await pool.connect();
   let createdOrderId;
@@ -147,99 +598,9 @@ async function createOrder(body) {
     );
     const orderNumber = `${numberPrefix}${String(numberRes.rows[0].next_number).padStart(3, "0")}`;
 
-    let subtotal = 0;
-    const preparedItems = [];
-    for (const [itemIndex, item] of items.entries()) {
-      const productId = Number(item.product_id);
-      const materialId = Number(item.material_id);
-      const printConfigId = item.print_config_id ? Number(item.print_config_id) : null;
-      const sleeveTypeId = item.sleeve_type_id && item.sleeve_type_id !== "none" ? Number(item.sleeve_type_id) : null;
-      const quantities = item.quantities && typeof item.quantities === "object"
-        ? Object.entries(item.quantities).filter(([, qty]) => Number(qty) > 0)
-        : [];
-      const totalQuantity = quantities.reduce((sum, [, qty]) => sum + Number(qty), 0);
-      if (!productId || !materialId || !totalQuantity) {
-        throw Object.assign(new Error(`Lengkapi produk, bahan, dan kuantitas pada item ${itemIndex + 1}.`), { status: 400 });
-      }
-
-      const productRes = await client.query(
-        `SELECT p.min_grosir_qty FROM products p
-         JOIN product_materials pm ON pm.product_id = p.id AND pm.material_id = $2
-         WHERE p.id = $1 AND p.is_active = true`,
-        [productId, materialId]
-      );
-      if (productRes.rows.length === 0) {
-        throw Object.assign(new Error(`Produk atau bahan pada item ${itemIndex + 1} tidak tersedia.`), { status: 400 });
-      }
-      if (item.color_id) {
-        const colorRes = await client.query(
-          `SELECT 1 FROM product_colors WHERE product_id = $1 AND color_id = $2`,
-          [productId, Number(item.color_id)]
-        );
-        if (colorRes.rows.length === 0) {
-          throw Object.assign(new Error(`Warna pada item ${itemIndex + 1} tidak tersedia untuk produk ini.`), { status: 400 });
-        }
-      }
-      if (printConfigId) {
-        const configRes = await client.query(
-          `SELECT 1 FROM product_print_configs
-           WHERE product_id = $1 AND print_config_id = $2 AND is_active = true`,
-          [productId, printConfigId]
-        );
-        if (configRes.rows.length === 0) {
-          throw Object.assign(new Error(`Metode cetak item ${itemIndex + 1} tidak sesuai dengan produk.`), { status: 400 });
-        }
-      }
-
-      const priceTier = totalQuantity >= Number(productRes.rows[0].min_grosir_qty) ? "GROSIR" : "SATUAN";
-      const manualPrice = item.manual_unit_price !== "" && item.manual_unit_price != null
-        ? Number(item.manual_unit_price)
-        : null;
-      const overrideReason = String(item.price_override_reason || "").trim();
-      if (manualPrice !== null && (!Number.isFinite(manualPrice) || manualPrice < 0 || !overrideReason)) {
-        throw Object.assign(new Error(`Harga manual dan alasan perubahan wajib valid pada item ${itemIndex + 1}.`), { status: 400 });
-      }
-
-      const preparedLines = [];
-      for (const [sizeCode, rawQty] of quantities) {
-        const qty = Number(rawQty);
-        const sizeRes = await client.query(
-          `SELECT s.id FROM product_available_sizes pas
-           JOIN sizes s ON s.id = pas.size_id
-           WHERE pas.product_id = $1 AND pas.material_id = $2
-             AND pas.sleeve_type_id IS NOT DISTINCT FROM $3 AND s.code = $4
-           LIMIT 1`,
-          [productId, materialId, sleeveTypeId, sizeCode]
-        );
-        if (!sizeRes.rows.length) {
-          throw Object.assign(new Error(`Ukuran ${sizeCode} tidak tersedia pada item ${itemIndex + 1}.`), { status: 400 });
-        }
-
-        let unitPrice = manualPrice;
-        if (unitPrice === null) {
-          const ruleRes = await client.query(
-            `SELECT selling_price FROM product_price_rules
-             WHERE product_id = $1 AND material_id = $2
-               AND sleeve_type_id IS NOT DISTINCT FROM $3
-               AND size_id = $4 AND print_config_id IS NOT DISTINCT FROM $5
-               AND price_tier = $6
-             LIMIT 1`,
-            [productId, materialId, sleeveTypeId, sizeRes.rows[0].id, printConfigId, priceTier]
-          );
-          if (!ruleRes.rows.length) {
-            throw Object.assign(new Error(`Harga katalog untuk ukuran ${sizeCode} belum tersedia. Isi harga manual beserta alasannya.`), { status: 400 });
-          }
-          unitPrice = Number(ruleRes.rows[0].selling_price);
-        }
-
-        const lineTotal = unitPrice * qty;
-        subtotal += lineTotal;
-        preparedLines.push({ sizeId: sizeRes.rows[0].id, sizeCode, quantity: qty, unitPrice, lineTotal });
-      }
-
-      preparedItems.push({ item, productId, materialId, printConfigId, sleeveTypeId, priceTier,
-        manualPrice: manualPrice !== null, overrideReason, preparedLines });
-    }
+    const { subtotal, preparedItems } = await prepareOrderItems(client, items, {
+      requireActiveProduct: true,
+    });
 
     const discount = Number(body.discount_amount) || 0;
     const additionalCost = Number(body.additional_cost) || 0;
@@ -271,24 +632,7 @@ async function createOrder(body) {
     );
     createdOrderId = orderRes.rows[0].id;
 
-    for (const { item, productId, materialId, printConfigId, sleeveTypeId, priceTier,
-      manualPrice, overrideReason, preparedLines } of preparedItems) {
-      for (const line of preparedLines) {
-        await client.query(
-          `INSERT INTO order_items (
-             order_id, product_id, material_id, color_id, print_config_id,
-             sleeve_type_id, size_id, quantity, price_tier, is_custom,
-             unit_price, line_total, price_override_reason, print_position,
-             design_size, design_link, custom_print_notes
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-          [createdOrderId, productId, materialId, item.color_id || null, printConfigId,
-            sleeveTypeId, line.sizeId, line.quantity, priceTier, manualPrice,
-            line.unitPrice, line.lineTotal, manualPrice ? overrideReason : null,
-            item.print_position || null, item.design_size || null, item.design_link || null,
-            item.custom_print_notes || null]
-        );
-      }
-    }
+    await insertPreparedOrderItems(client, createdOrderId, preparedItems);
     await client.query(
       `INSERT INTO order_status_logs (order_id, from_status, to_status, notes)
        VALUES ($1, NULL, 'DRAFT', 'Pesanan dibuat')`,
@@ -645,6 +989,7 @@ async function updateOrderDetails(id, payload) {
       contact,
       phone,
       address,
+      items,
       product_id,
       material_id,
       color_id,
@@ -662,7 +1007,6 @@ async function updateOrderDetails(id, payload) {
       notes,
       subtotal,
       discount,
-      total,
     } = payload;
 
     const existingItemsRes = await client.query(
@@ -673,172 +1017,81 @@ async function updateOrderDetails(id, payload) {
        WHERE oi.order_id = $1 ORDER BY oi.id ASC`,
       [order.id]
     );
-    const baseItem = existingItemsRes.rows[0] || {};
+    const existingRows = existingItemsRes.rows;
+    const baseItem = existingRows[0] || {};
 
-    // Tentukan product_id & material_id terbaru
-    const targetProductId = product_id ? Number(product_id) : baseItem.product_id;
-    const targetMaterialId = material_id ? Number(material_id) : baseItem.material_id;
-
-    // Tentukan color_id terbaru
-    let targetColorId = color_id !== undefined ? (color_id ? Number(color_id) : null) : baseItem.color_id;
-    if (!color_id && color) {
-      const foundColor = await client.query(
-        "SELECT id FROM colors WHERE LOWER(name) = LOWER($1) LIMIT 1",
-        [color.trim()]
-      );
-      if (foundColor.rows.length) targetColorId = foundColor.rows[0].id;
-    }
-
-    // Tentukan sleeve_type_id terbaru
-    let targetSleeveId = baseItem.sleeve_type_id;
-    if (sleeve_type_id !== undefined) {
-      targetSleeveId = sleeve_type_id && sleeve_type_id !== "none" ? Number(sleeve_type_id) : null;
-    } else if (sleeveType || sleeve) {
-      const sleeveName = (sleeveType || sleeve).trim();
-      if (sleeveName.toLowerCase() === "none") {
-        targetSleeveId = null;
-      } else {
-        const foundSleeve = await client.query(
-          "SELECT id FROM sleeve_types WHERE LOWER(name) = LOWER($1) LIMIT 1",
-          [sleeveName]
-        );
-        if (foundSleeve.rows.length) targetSleeveId = foundSleeve.rows[0].id;
+    let itemsToSave = null;
+    if (Array.isArray(items)) {
+      if (items.length === 0) {
+        throw Object.assign(new Error("Minimal satu item pesanan wajib diisi."), { status: 400 });
       }
-    }
-
-    // Tentukan print_config_id terbaru
-    let targetConfigId =
-      print_config_id !== undefined
-        ? print_config_id
-          ? Number(print_config_id)
-          : null
-        : baseItem.print_config_id;
-    if (!print_config_id && printPosition && targetProductId) {
-      const foundCfg = await client.query(
-        `SELECT ppc.print_config_id AS id FROM product_print_configs ppc
-         JOIN print_configs cfg ON cfg.id = ppc.print_config_id
-         WHERE ppc.product_id = $1 AND LOWER(cfg.customization_code) = LOWER($2) LIMIT 1`,
-        [targetProductId, printPosition.trim()]
-      );
-      if (foundCfg.rows.length) targetConfigId = foundCfg.rows[0].id;
-    }
-
-    // Parse rincian kuantitas per ukuran (baik dari object `quantities` maupun fallback string `sizes`)
-    const sizeEntries = [];
-    if (quantities && typeof quantities === "object") {
-      for (const [szCode, rawQty] of Object.entries(quantities)) {
-        const q = Number(rawQty) || 0;
-        if (q > 0) sizeEntries.push([szCode.trim(), q]);
-      }
-    } else if (sizes) {
-      for (const part of String(sizes).split(",")) {
-        const match = part.trim().match(/^([A-Za-z0-9\s]+?)\s*\((\d+)\)$/);
-        if (match && Number(match[2]) > 0) {
-          sizeEntries.push([match[1].trim(), Number(match[2])]);
-        }
-      }
+      itemsToSave = items;
+    } else if (
+      product_id ||
+      material_id ||
+      (quantities && typeof quantities === "object") ||
+      sizes
+    ) {
+      itemsToSave = [
+        {
+          product_id: product_id || baseItem.product_id,
+          material_id: material_id || baseItem.material_id,
+          color_id: color_id !== undefined ? color_id : baseItem.color_id,
+          color,
+          sleeve_type_id:
+            sleeve_type_id !== undefined ? sleeve_type_id : baseItem.sleeve_type_id,
+          sleeveType: sleeveType || sleeve,
+          print_config_id:
+            print_config_id !== undefined ? print_config_id : baseItem.print_config_id,
+          printPosition: printPosition || baseItem.print_position || baseItem.print_code,
+          customPosition,
+          method,
+          quantities,
+          sizes,
+          design_size: baseItem.design_size,
+          design_link: baseItem.design_link,
+          custom_print_notes: baseItem.custom_print_notes,
+        },
+      ];
     }
 
     let calculatedSubtotal =
       subtotal !== undefined ? Number(subtotal) : Number(order.subtotal_amount);
 
-    if (targetProductId && targetMaterialId && sizeEntries.length > 0) {
-      const prodRes = await client.query(
-        `SELECT min_grosir_qty FROM products WHERE id = $1`,
-        [targetProductId]
-      );
-      const minGrosir = Number(prodRes.rows[0]?.min_grosir_qty || Infinity);
-      const totalQty = sizeEntries.reduce((sum, [, q]) => sum + q, 0);
-      const priceTier = totalQty >= minGrosir ? "GROSIR" : "SATUAN";
-
-      const noteParts = [];
-      if (method) noteParts.push(`Metode: ${method.trim()}`);
-      if (printPosition === "A.custom" && customPosition) {
-        noteParts.push(`Posisi Kustom: ${customPosition.trim()}`);
-      }
-      const savedNotes = noteParts.length ? noteParts.join(" | ") : baseItem.custom_print_notes || null;
-
-      const preparedLines = [];
-      let itemsSubtotal = 0;
-
-      for (const [szCode, qty] of sizeEntries) {
-        const szRes = await client.query(
-          `SELECT id FROM sizes WHERE LOWER(code) = LOWER($1) LIMIT 1`,
-          [szCode]
-        );
-        if (!szRes.rows.length) {
-          throw Object.assign(new Error(`Ukuran ${szCode} tidak ditemukan di katalog.`), { status: 400 });
+    if (itemsToSave) {
+      const { subtotal: itemsSubtotal, preparedItems } = await prepareOrderItems(
+        client,
+        itemsToSave,
+        {
+          requireActiveProduct: false,
+          existingRows,
         }
-        const sizeId = szRes.rows[0].id;
+      );
 
-        const ruleRes = await client.query(
-          `SELECT selling_price FROM product_price_rules
-           WHERE product_id = $1 AND material_id = $2
-             AND sleeve_type_id IS NOT DISTINCT FROM $3
-             AND size_id = $4 AND print_config_id IS NOT DISTINCT FROM $5
-             AND price_tier = $6
-           LIMIT 1`,
-          [targetProductId, targetMaterialId, targetSleeveId, sizeId, targetConfigId, priceTier]
-        );
-
-        const unitPrice = ruleRes.rows.length
-          ? Number(ruleRes.rows[0].selling_price)
-          : Number(baseItem.unit_price) || 0;
-        const lineTotal = unitPrice * qty;
-        itemsSubtotal += lineTotal;
-
-        preparedLines.push({
-          sizeId,
-          qty,
-          priceTier,
-          unitPrice,
-          lineTotal,
-        });
-      }
-
-      // Ganti baris order_items lama dengan rincian ukuran terbaru
       await client.query(`DELETE FROM order_items WHERE order_id = $1`, [order.id]);
+      await insertPreparedOrderItems(client, order.id, preparedItems);
+      calculatedSubtotal = itemsSubtotal;
+    }
 
-      for (const line of preparedLines) {
-        await client.query(
-          `INSERT INTO order_items (
-             order_id, product_id, material_id, color_id, print_config_id,
-             sleeve_type_id, size_id, quantity, price_tier, is_custom,
-             unit_price, line_total, price_override_reason, print_position,
-             design_size, design_link, custom_print_notes
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-          [
-            order.id,
-            targetProductId,
-            targetMaterialId,
-            targetColorId,
-            targetConfigId,
-            targetSleeveId,
-            line.sizeId,
-            line.qty,
-            line.priceTier,
-            Boolean(baseItem.is_custom),
-            line.unitPrice,
-            line.lineTotal,
-            baseItem.price_override_reason || null,
-            printPosition || baseItem.print_position || null,
-            baseItem.design_size || null,
-            baseItem.design_link || null,
-            savedNotes,
-          ]
-        );
-      }
-
-      calculatedSubtotal = subtotal !== undefined ? Number(subtotal) : itemsSubtotal;
+    if (!Number.isFinite(calculatedSubtotal) || calculatedSubtotal < 0) {
+      throw Object.assign(new Error("Subtotal pesanan tidak valid."), { status: 400 });
     }
 
     const nextDiscount =
       discount !== undefined ? Number(discount) : Number(order.discount_amount);
+    if (!Number.isFinite(nextDiscount) || nextDiscount < 0) {
+      throw Object.assign(new Error("Nominal diskon tidak valid."), { status: 400 });
+    }
+    const clampedDiscount = Math.min(nextDiscount, calculatedSubtotal);
     const additionalCost = Number(order.additional_cost) || 0;
-    const nextTotal =
-      total !== undefined
-        ? Number(total)
-        : Math.max(0, calculatedSubtotal - nextDiscount) + additionalCost;
+    const nextTotal = Math.max(0, calculatedSubtotal - clampedDiscount) + additionalCost;
+
+    const parsedDeadline = deadline
+      ? parseFlexibleDateInputToIso(deadline)
+      : null;
+    if (deadline && !parsedDeadline && String(deadline).trim() !== "-") {
+      throw Object.assign(new Error("Format tanggal deadline tidak valid."), { status: 400 });
+    }
 
     await client.query(
       `UPDATE orders SET
@@ -864,10 +1117,10 @@ async function updateOrderDetails(id, payload) {
         contact ?? order.customer_name,
         phone ?? order.customer_whatsapp,
         address ?? order.shipping_address,
-        parseDateInputToIso(deadline) || order.deadline,
+        parsedDeadline || order.deadline,
         notes ?? order.notes,
         calculatedSubtotal,
-        nextDiscount,
+        clampedDiscount,
         nextTotal,
         order.id,
       ]

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Upload, UserRound } from "lucide-react";
-import { useAuth } from "../context/useAuth";
+import { motion } from "framer-motion";
+import PageTransition from "../../../components/common/PageTransition";
+import { item } from "../../../components/common/pageTransitionVariants";
+import { useAuth } from "../../../context/useAuth";
 
 const ORGANIZATION = "PT QA'OS Kreasi Indonesia";
 const MAX_AVATAR_DATA_LENGTH = 80 * 1024;
@@ -108,14 +111,18 @@ export default function SettingsPage() {
   const roleLabel = user?.role === "OWNER" ? "Owner" : "Administrator";
 
   return (
-    <section className="settings-page">
-      <div className="settings-page-heading">
-        <span className="settings-eyebrow">PREFERENSI</span>
+    <PageTransition className="settings-page">
+      <motion.div variants={item} className="settings-page-heading">
+        <span className="settings-eyebrow">PREFERENCE</span>
         <h1>Pengaturan</h1>
         <p>Atur profil admin dan preferensi sistem SmartOrder OMS.</p>
-      </div>
+      </motion.div>
 
-      <form className="settings-profile-card" onSubmit={handleSubmit}>
+      <motion.form
+        variants={item}
+        className="settings-profile-card"
+        onSubmit={handleSubmit}
+      >
         <div className="settings-card-heading">
           <h2>Informasi profil</h2>
           <p>Informasi akun yang digunakan untuk mengakses sistem.</p>
@@ -187,7 +194,11 @@ export default function SettingsPage() {
         </div>
 
         {(error || success) && (
-          <p className={`settings-feedback ${error ? "error" : "success"}`} role="status" aria-live="polite">
+          <p
+            className={`settings-feedback ${error ? "error" : "success"}`}
+            role="status"
+            aria-live="polite"
+          >
             {error || success}
           </p>
         )}
@@ -198,7 +209,7 @@ export default function SettingsPage() {
             {!saving && <Check size={15} />}
           </button>
         </div>
-      </form>
-    </section>
+      </motion.form>
+    </PageTransition>
   );
 }
