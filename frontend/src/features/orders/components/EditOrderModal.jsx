@@ -68,10 +68,16 @@ function buildInitialItemDraft(rawItem, order, index = 0) {
           ? order.customPosition
           : "")
       : "";
+  const isCustom = Boolean(item.is_custom);
+  const uniformUnitPrice =
+    isCustom && item.unit_price != null && item.unit_price !== ""
+      ? String(Number(item.unit_price))
+      : "";
 
   return {
     key: item.id || `item-${index}-${Date.now()}`,
     id: item.id,
+    row_ids: Array.isArray(item.row_ids) ? item.row_ids : item.id ? [item.id] : [],
     product_code: item.product_code || "",
     productId: item.product_id ? String(item.product_id) : "",
     materialId: item.material_id ? String(item.material_id) : "",
@@ -86,6 +92,17 @@ function buildInitialItemDraft(rawItem, order, index = 0) {
     printPosition: posVal,
     customPositionDetail: customPosVal,
     quantities: extractQuantitiesFromItemOrOrder(item, index === 0 ? order : null),
+    manualUnitPrice: uniformUnitPrice,
+    priceOverrideReason: isCustom
+      ? item.price_override_reason || "Harga kustom pesanan"
+      : "",
+    sizeUnitPrices:
+      item.size_unit_prices && typeof item.size_unit_prices === "object"
+        ? item.size_unit_prices
+        : {},
+    custom_print_notes: item.custom_print_notes || "",
+    design_size: item.design_size || "",
+    design_link: item.design_link || "",
     fallbackName: item.productName || item.product_name || (index === 0 ? order?.productName : "") || "",
     fallbackMaterial: item.material || (index === 0 ? order?.material : "") || "",
     fallbackColor: item.color || item.color_name || (index === 0 ? order?.color : "") || "Standar",
@@ -96,6 +113,7 @@ function buildInitialItemDraft(rawItem, order, index = 0) {
 function createEmptyItemDraft(index = 0) {
   return {
     key: `new-item-${index}-${Date.now()}`,
+    row_ids: [],
     product_code: "",
     productId: "",
     materialId: "",
@@ -106,11 +124,44 @@ function createEmptyItemDraft(index = 0) {
     printPosition: "A1",
     customPositionDetail: "",
     quantities: {},
+    manualUnitPrice: "",
+    priceOverrideReason: "",
+    sizeUnitPrices: {},
+    custom_print_notes: "",
+    design_size: "",
+    design_link: "",
     fallbackName: "",
     fallbackMaterial: "",
     fallbackColor: "Standar",
     fallbackSleeve: "Short Sleeve",
   };
+}
+
+function resolveDefaultSleeveId(catalog, productId, materialId) {
+  if (!catalog || !productId || !materialId) return "";
+  const availableKeys = new Set(
+    (catalog.availableSizes || [])
+      .filter(
+        (row) =>
+          String(row.product_id) === String(productId) &&
+          String(row.material_id) === String(materialId)
+      )
+      .map((row) => String(row.sleeve_type_id || "none"))
+  );
+  if (availableKeys.size === 1) return [...availableKeys][0];
+  const productCode = catalog.products?.find(
+    (row) => String(row.id) === String(productId)
+  )?.code;
+  if (productCode && !["KAOS", "POLO", "JERSEY"].includes(productCode)) {
+    const noneRow = (catalog.sleeveCatalog || []).find(
+      (row) => norm(row.name) === "none"
+    );
+    if (noneRow && (availableKeys.has(String(noneRow.id)) || !availableKeys.has("none"))) {
+      return String(noneRow.id);
+    }
+    return "none";
+  }
+  return "";
 }
 
 function resolveItemFromCatalog(draft, catalog, order, isFirstItem) {
@@ -296,56 +347,77 @@ function EditOrderModalForm({
     });
   };
 
+  const activeProductId = activeItem?.productId || "";
+  const activeMaterialId = activeItem?.materialId || "";
+  const activeFallbackMaterial = activeItem?.fallbackMaterial || "";
+  const activeColorId = activeItem?.colorId || "";
+  const activeSleeveTypeId = activeItem?.sleeveTypeId || "";
+  const activeMethod = activeItem?.method || "";
+  const activeQuantities = activeItem?.quantities;
+
   const selectedProduct = useMemo(
     () =>
       catalog?.products?.find(
-        (row) => String(row.id) === String(activeItem?.productId)
+        (row) => String(row.id) === String(activeProductId)
       ),
-    [catalog, activeItem?.productId]
+    [catalog, activeProductId]
   );
 
-  const availableMaterials = useMemo(
-    () =>
-      (catalog?.materials || []).filter(
-        (row) => String(row.product_id) === String(activeItem?.productId)
-      ),
-    [catalog, activeItem?.productId]
-  );
+  const availableMaterials = useMemo(() => {
+    const list = (catalog?.materials || []).filter(
+      (row) => String(row.product_id) === String(activeProductId)
+    );
+    if (
+      activeMaterialId &&
+      !list.some((m) => String(m.id) === String(activeMaterialId)) &&
+      activeFallbackMaterial
+    ) {
+      return [
+        {
+          id: activeMaterialId,
+          name: activeFallbackMaterial,
+          product_id: activeProductId,
+        },
+        ...list,
+      ];
+    }
+    return list;
+  }, [catalog, activeProductId, activeMaterialId, activeFallbackMaterial]);
 
   const selectedMaterial = useMemo(
     () =>
       availableMaterials.find(
-        (row) => String(row.id) === String(activeItem?.materialId)
+        (row) => String(row.id) === String(activeMaterialId)
       ),
-    [availableMaterials, activeItem?.materialId]
+    [availableMaterials, activeMaterialId]
   );
 
   const availableColors = useMemo(() => {
     const ids = new Set(
       (catalog?.productColors || [])
-        .filter((row) => String(row.product_id) === String(activeItem?.productId))
+        .filter((row) => String(row.product_id) === String(activeProductId))
         .map((row) => row.color_id)
     );
     const filtered = (catalog?.colors || []).filter((row) => ids.has(row.id));
     if (
-      activeItem?.colorId &&
-      !filtered.some((c) => String(c.id) === String(activeItem.colorId)) &&
+      activeColorId &&
+      !filtered.some((c) => String(c.id) === String(activeColorId)) &&
       catalog?.colors
     ) {
       const extra = catalog.colors.find(
-        (c) => String(c.id) === String(activeItem.colorId)
+        (c) => String(c.id) === String(activeColorId)
       );
       if (extra) return [extra, ...filtered];
     }
     return filtered;
-  }, [catalog, activeItem?.productId, activeItem?.colorId]);
+  }, [catalog, activeProductId, activeColorId]);
 
   const selectedColor = useMemo(
     () =>
       availableColors.find(
-        (row) => String(row.id) === String(activeItem?.colorId)
+        (row) => String(row.id) === String(activeColorId)
       ),
-    [availableColors, activeItem?.colorId]
+    [availableColors, activeColorId]
   );
 
   const availableSleeves = useMemo(() => {
@@ -355,8 +427,8 @@ function EditOrderModalForm({
       (catalog?.availableSizes || [])
         .filter(
           (row) =>
-            String(row.product_id) === String(activeItem?.productId) &&
-            String(row.material_id) === String(activeItem?.materialId)
+            String(row.product_id) === String(activeProductId) &&
+            String(row.material_id) === String(activeMaterialId)
         )
         .map((row) => String(row.sleeve_type_id || "none"))
     );
@@ -382,14 +454,14 @@ function EditOrderModalForm({
           unavailable: activeSleeveIds.size > 0 && !activeSleeveIds.has(idVal),
         };
       });
-  }, [catalog, selectedProduct, activeItem?.productId, activeItem?.materialId]);
+  }, [catalog, selectedProduct, activeProductId, activeMaterialId]);
 
   const selectedSleeve = useMemo(
     () =>
       availableSleeves.find(
-        (row) => String(row.id) === String(activeItem?.sleeveTypeId)
+        (row) => String(row.id) === String(activeSleeveTypeId)
       ),
-    [availableSleeves, activeItem?.sleeveTypeId]
+    [availableSleeves, activeSleeveTypeId]
   );
 
   const availableMethods = useMemo(() => {
@@ -402,11 +474,11 @@ function EditOrderModalForm({
           .map((row) => row.custom_method)
       ),
     ];
-    if (activeItem?.method && !list.includes(activeItem.method)) {
-      list.unshift(activeItem.method);
+    if (activeMethod && !list.includes(activeMethod)) {
+      list.unshift(activeMethod);
     }
     return list;
-  }, [catalog, selectedProduct, activeItem?.method]);
+  }, [catalog, selectedProduct, activeMethod]);
 
   const availablePrintConfigs = useMemo(() => {
     const productCode = selectedProduct?.code;
@@ -414,21 +486,21 @@ function EditOrderModalForm({
     return catalog.printConfigs.filter(
       (row) =>
         row.product_code === productCode &&
-        (!activeItem?.method || row.custom_method === activeItem.method)
+        (!activeMethod || row.custom_method === activeMethod)
     );
-  }, [catalog, selectedProduct, activeItem?.method]);
+  }, [catalog, selectedProduct, activeMethod]);
 
   const availableSizes = useMemo(() => {
     const unique = new Map();
 
-    if (activeItem?.productId && activeItem?.materialId && catalog?.availableSizes) {
+    if (activeProductId && activeMaterialId && catalog?.availableSizes) {
       for (const row of catalog.availableSizes) {
         const matchesProdMat =
-          String(row.product_id) === String(activeItem.productId) &&
-          String(row.material_id) === String(activeItem.materialId);
+          String(row.product_id) === String(activeProductId) &&
+          String(row.material_id) === String(activeMaterialId);
         const matchesSleeve =
-          !activeItem?.sleeveTypeId ||
-          String(row.sleeve_type_id || "none") === String(activeItem.sleeveTypeId);
+          !activeSleeveTypeId ||
+          String(row.sleeve_type_id || "none") === String(activeSleeveTypeId);
 
         if (matchesProdMat && matchesSleeve) {
           unique.set(row.size_code, row);
@@ -436,7 +508,7 @@ function EditOrderModalForm({
       }
     }
 
-    for (const existingCode of Object.keys(activeItem?.quantities || {})) {
+    for (const existingCode of Object.keys(activeQuantities || {})) {
       if (!unique.has(existingCode)) {
         const fallbackSize = (catalog?.sizes || []).find(
           (s) => s.code === existingCode
@@ -456,24 +528,30 @@ function EditOrderModalForm({
     );
   }, [
     catalog,
-    activeItem?.productId,
-    activeItem?.materialId,
-    activeItem?.sleeveTypeId,
-    activeItem?.quantities,
+    activeProductId,
+    activeMaterialId,
+    activeSleeveTypeId,
+    activeQuantities,
   ]);
 
   const handleProductChange = (nextProductId) => {
     const mats = (catalog?.materials || []).filter(
       (row) => String(row.product_id) === String(nextProductId)
     );
+    const nextMaterialId = mats.length === 1 ? String(mats[0].id) : "";
+    const nextSleeveId = resolveDefaultSleeveId(catalog, nextProductId, nextMaterialId);
     updateItemAt(safeActiveIndex, {
       productId: nextProductId,
-      materialId: mats.length === 1 ? String(mats[0].id) : "",
+      materialId: nextMaterialId,
       colorId: "",
-      sleeveTypeId: "",
+      sleeveTypeId: nextSleeveId,
       method: "",
       printConfigId: "",
       printPosition: "",
+      quantities: {},
+      manualUnitPrice: "",
+      priceOverrideReason: "",
+      sizeUnitPrices: {},
     });
   };
 
@@ -496,8 +574,10 @@ function EditOrderModalForm({
             .map((row) => String(row.sleeve_type_id || "none"))
         );
         if (validSleeves.size > 0 && !validSleeves.has(String(curr.sleeveTypeId))) {
-          nextSleeve = "";
+          nextSleeve = resolveDefaultSleeveId(catalog, curr.productId, nextMaterialId);
         }
+      } else if (!nextSleeve && curr.productId && nextMaterialId) {
+        nextSleeve = resolveDefaultSleeveId(catalog, curr.productId, nextMaterialId);
       }
       return { ...curr, materialId: nextMaterialId, sleeveTypeId: nextSleeve };
     });
@@ -515,6 +595,17 @@ function EditOrderModalForm({
 
   const computeSingleItemSummary = useCallback(
     (itemDraft) => {
+      if (!itemDraft) {
+        return {
+          qty: 0,
+          tier: "SATUAN",
+          subtotal: 0,
+          hasRulePrice: false,
+          hasSavedPrice: false,
+          hasMissingPrice: false,
+          isManual: false,
+        };
+      }
       const prod = catalog?.products?.find(
         (row) => String(row.id) === String(itemDraft.productId)
       );
@@ -525,39 +616,78 @@ function EditOrderModalForm({
       const minGrosir = Number(prod?.min_grosir_qty || Infinity);
       const tier = itemQty >= minGrosir ? "GROSIR" : "SATUAN";
 
+      const hasManualInput =
+        itemDraft.manualUnitPrice !== "" && itemDraft.manualUnitPrice != null;
+      if (hasManualInput) {
+        const manualUnit = Number(itemDraft.manualUnitPrice);
+        const validUnit = Number.isFinite(manualUnit) && manualUnit >= 0 ? manualUnit : 0;
+        return {
+          qty: itemQty,
+          tier,
+          subtotal: validUnit * itemQty,
+          hasRulePrice: true,
+          hasSavedPrice: false,
+          hasMissingPrice: false,
+          isManual: true,
+        };
+      }
+
       let itemSubtotal = 0;
       let hasRulePrice = false;
+      let hasSavedPrice = false;
+      let hasMissingPrice = false;
 
       if (catalog?.priceRules && itemDraft.productId && itemDraft.materialId && itemQty > 0) {
         for (const [szCode, rawQty] of Object.entries(itemDraft.quantities || {})) {
           const q = Number(rawQty) || 0;
           if (q <= 0) continue;
 
-          const sizeRow = (catalog?.availableSizes || []).find(
-            (s) =>
-              String(s.product_id) === String(itemDraft.productId) &&
-              String(s.material_id) === String(itemDraft.materialId) &&
-              s.size_code === szCode
-          );
-          const rule = catalog.priceRules.find(
-            (r) =>
-              String(r.product_id) === String(itemDraft.productId) &&
-              String(r.material_id) === String(itemDraft.materialId) &&
-              String(r.sleeve_type_id || "none") ===
-                String(itemDraft.sleeveTypeId || "none") &&
-              String(r.size_id) === String(sizeRow?.size_id) &&
-              String(r.print_config_id ?? "") === String(itemDraft.printConfigId ?? "") &&
-              r.price_tier === tier
-          );
+          const sizeRow =
+            (catalog?.availableSizes || []).find(
+              (s) =>
+                String(s.product_id) === String(itemDraft.productId) &&
+                String(s.material_id) === String(itemDraft.materialId) &&
+                String(s.sleeve_type_id || "none") ===
+                  String(itemDraft.sleeveTypeId || "none") &&
+                s.size_code === szCode
+            ) ||
+            (catalog?.sizes || []).find((s) => s.code === szCode);
+
+          const rule = sizeRow
+            ? catalog.priceRules.find(
+                (r) =>
+                  String(r.product_id) === String(itemDraft.productId) &&
+                  String(r.material_id) === String(itemDraft.materialId) &&
+                  String(r.sleeve_type_id || "none") ===
+                    String(itemDraft.sleeveTypeId || "none") &&
+                  String(r.size_id) === String(sizeRow.size_id ?? sizeRow.id) &&
+                  String(r.print_config_id ?? "") ===
+                    String(itemDraft.printConfigId ?? "") &&
+                  r.price_tier === tier
+              )
+            : null;
 
           if (rule) {
             hasRulePrice = true;
             itemSubtotal += Number(rule.selling_price) * q;
+          } else if (itemDraft.sizeUnitPrices?.[szCode] != null) {
+            hasSavedPrice = true;
+            itemSubtotal += Number(itemDraft.sizeUnitPrices[szCode]) * q;
+          } else {
+            hasMissingPrice = true;
           }
         }
       }
 
-      return { qty: itemQty, tier, subtotal: itemSubtotal, hasRulePrice };
+      return {
+        qty: itemQty,
+        tier,
+        subtotal: itemSubtotal,
+        hasRulePrice,
+        hasSavedPrice,
+        hasMissingPrice,
+        isManual: false,
+      };
     },
     [catalog]
   );
@@ -570,24 +700,27 @@ function EditOrderModalForm({
   const pricing = useMemo(() => {
     let totalQty = 0;
     let calculatedSubtotal = 0;
-    let anyRuleMatched = false;
+    let anyResolved = false;
 
     for (const itemDraft of orderItems) {
       const summary = computeSingleItemSummary(itemDraft);
       totalQty += summary.qty;
       calculatedSubtotal += summary.subtotal;
-      if (summary.hasRulePrice) anyRuleMatched = true;
+      if (summary.hasRulePrice || summary.hasSavedPrice || summary.isManual) {
+        anyResolved = true;
+      }
     }
 
     const baseSubtotal =
-      anyRuleMatched && calculatedSubtotal > 0
+      catalog && (anyResolved || calculatedSubtotal > 0)
         ? calculatedSubtotal
         : Number(order?.subtotal) ||
           (Number(order?.total) || 0) + (Number(order?.discount) || 0);
 
     const numericDiscount = Number(discountInput) || 0;
     const validDiscount = Math.min(Math.max(0, numericDiscount), baseSubtotal);
-    const newTotal = Math.max(0, baseSubtotal - validDiscount);
+    const additionalCost = Number(order?.additionalCost ?? order?.additional_cost) || 0;
+    const newTotal = Math.max(0, baseSubtotal - validDiscount) + additionalCost;
     const dpPaid =
       order?.dpPaid != null
         ? Number(order.dpPaid)
@@ -606,6 +739,7 @@ function EditOrderModalForm({
   }, [
     orderItems,
     computeSingleItemSummary,
+    catalog,
     order,
     discountInput,
     activeItemPricing.tier,
@@ -649,6 +783,39 @@ function EditOrderModalForm({
         );
         return;
       }
+      if (
+        itemDraft.printPosition === "A.custom" &&
+        !String(itemDraft.customPositionDetail || "").trim()
+      ) {
+        setActiveItemIndex(i);
+        setFormError(
+          `Item #${i + 1}: Isi detail posisi cetak kustom terlebih dahulu.`
+        );
+        return;
+      }
+      const hasManualInput =
+        itemDraft.manualUnitPrice !== "" && itemDraft.manualUnitPrice != null;
+      const itemSummary = computeSingleItemSummary(itemDraft);
+      if (hasManualInput) {
+        const parsedManual = Number(itemDraft.manualUnitPrice);
+        if (
+          !Number.isFinite(parsedManual) ||
+          parsedManual < 0 ||
+          !String(itemDraft.priceOverrideReason || "").trim()
+        ) {
+          setActiveItemIndex(i);
+          setFormError(
+            `Item #${i + 1}: Harga satuan manual dan alasan penyesuaian wajib diisi.`
+          );
+          return;
+        }
+      } else if (itemSummary.hasMissingPrice) {
+        setActiveItemIndex(i);
+        setFormError(
+          `Item #${i + 1}: Harga katalog untuk kombinasi ini belum tersedia. Isi harga satuan manual beserta alasannya.`
+        );
+        return;
+      }
     }
 
     const combinedSizesMap = {};
@@ -675,11 +842,13 @@ function EditOrderModalForm({
       const resolvedPrintCode = cfg?.code || itemDraft.printPosition || "A1";
       const isCustomPos = resolvedPrintCode === "A.custom";
 
+      const cleanQuantities = {};
       const sizeBreakdown = {};
       let itemTotalQty = 0;
       for (const [sz, rawQty] of Object.entries(itemDraft.quantities || {})) {
         const q = Number(rawQty) || 0;
         if (q > 0) {
+          cleanQuantities[sz] = q;
           sizeBreakdown[sz] = { qty: q, surcharge: 0 };
           itemTotalQty += q;
           combinedSizesMap[sz] = (combinedSizesMap[sz] || 0) + q;
@@ -687,9 +856,12 @@ function EditOrderModalForm({
       }
 
       const itemSummary = computeSingleItemSummary(itemDraft);
+      const hasManualInput =
+        itemDraft.manualUnitPrice !== "" && itemDraft.manualUnitPrice != null;
 
       return {
         ...(itemDraft.id ? { id: itemDraft.id } : {}),
+        ...(itemDraft.row_ids?.length ? { row_ids: itemDraft.row_ids } : {}),
         product_id: Number(itemDraft.productId),
         product_code: prod?.code || itemDraft.product_code || "",
         product_name: prod?.name || itemDraft.fallbackName || "Produk Custom",
@@ -716,6 +888,7 @@ function EditOrderModalForm({
           ? Number(itemDraft.printConfigId)
           : null,
         print_code: resolvedPrintCode,
+        print_position: resolvedPrintCode,
         printPosition: resolvedPrintCode,
         print_details: isCustomPos
           ? itemDraft.customPositionDetail.trim() || "posisi kustom lainnya"
@@ -723,6 +896,14 @@ function EditOrderModalForm({
         customPosition: isCustomPos
           ? itemDraft.customPositionDetail.trim() || "posisi kustom lainnya"
           : cfg?.print_details || resolvedPrintCode,
+        custom_print_notes: itemDraft.custom_print_notes || "",
+        design_size: itemDraft.design_size || null,
+        design_link: itemDraft.design_link || null,
+        manual_unit_price: hasManualInput ? Number(itemDraft.manualUnitPrice) : "",
+        price_override_reason: hasManualInput
+          ? itemDraft.priceOverrideReason.trim()
+          : "",
+        quantities: cleanQuantities,
         size_breakdown: sizeBreakdown,
         total_qty: itemTotalQty,
         quantity: itemTotalQty,
@@ -749,7 +930,7 @@ function EditOrderModalForm({
       color_id: firstSerialized.color_id,
       sleeve_type_id: firstSerialized.sleeve_type_id || "none",
       print_config_id: firstSerialized.print_config_id,
-      quantities: activeItem?.quantities || {},
+      quantities: firstSerialized.quantities || {},
       productName: firstSerialized.productName || order?.productName || "-",
       material: firstSerialized.material || order?.material || "-",
       color: firstSerialized.color || order?.color || "Standar",
@@ -1192,11 +1373,13 @@ function EditOrderModalForm({
                     <div>
                       <strong>Kuantitas per ukuran *</strong>
                       <small>
-                        Harga satuan otomatis menyesuaikan harga katalog (
-                        {activeItemPricing.tier === "GROSIR"
-                          ? "Harga Grosir"
-                          : "Harga Satuan"}
-                        ).
+                        {activeItemPricing.isManual
+                          ? "Menggunakan harga satuan manual."
+                          : `Harga satuan otomatis menyesuaikan harga katalog (${
+                              activeItemPricing.tier === "GROSIR"
+                                ? "Harga Grosir"
+                                : "Harga Satuan"
+                            }).`}
                       </small>
                     </div>
                     <span className="edit-size-total-badge">
@@ -1238,6 +1421,40 @@ function EditOrderModalForm({
                     </div>
                   )}
                 </div>
+
+                {(activeItemPricing.hasMissingPrice ||
+                  activeItem?.manualUnitPrice !== "") && (
+                  <div className="edit-grid-2" style={{ marginTop: "12px" }}>
+                    <div className="edit-field">
+                      <label>Harga Satuan Manual (Rp) *</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="500"
+                        value={activeItem?.manualUnitPrice ?? ""}
+                        onChange={(e) =>
+                          updateItemAt(safeActiveIndex, {
+                            manualUnitPrice: e.target.value,
+                          })
+                        }
+                        placeholder="Contoh: 75000"
+                      />
+                    </div>
+                    <div className="edit-field">
+                      <label>Alasan Penyesuaian Harga *</label>
+                      <input
+                        type="text"
+                        value={activeItem?.priceOverrideReason ?? ""}
+                        onChange={(e) =>
+                          updateItemAt(safeActiveIndex, {
+                            priceOverrideReason: e.target.value,
+                          })
+                        }
+                        placeholder="Contoh: Posisi kustom / harga negosiasi"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {/* DEADLINE */}
                 <div

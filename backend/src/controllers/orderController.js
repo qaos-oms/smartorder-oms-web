@@ -144,13 +144,96 @@ function extractSavedMethodAndCustomPos(customPrintNotes) {
   return { savedMethod, savedCustomPos, savedSourceColor };
 }
 
+function groupOrderItemsForView(items = []) {
+  const groups = new Map();
+
+  for (const it of items) {
+    const key = [
+      it.product_id ?? "",
+      it.material_id ?? "",
+      it.color_id ?? "",
+      it.sleeve_type_id ?? "",
+      it.print_config_id ?? "",
+      it.print_position ?? "",
+      it.custom_print_notes ?? "",
+      Boolean(it.is_custom),
+    ].join("|");
+
+    const qty = Number(it.total_qty ?? it.quantity) || 0;
+    const lineTotal = Number(it.line_total) || 0;
+    const unitPrice = it.unit_price != null ? Number(it.unit_price) : null;
+
+    if (!groups.has(key)) {
+      const sizeBreakdown = {};
+      if (it.size_breakdown && typeof it.size_breakdown === "object") {
+        for (const [sz, info] of Object.entries(it.size_breakdown)) {
+          const szQty = typeof info === "object" && info !== null ? Number(info.qty) || 0 : Number(info) || 0;
+          if (szQty > 0) {
+            sizeBreakdown[sz] = { qty: szQty, surcharge: 0 };
+          }
+        }
+      } else if (it.size_code && qty > 0) {
+        sizeBreakdown[it.size_code] = { qty, surcharge: 0 };
+      }
+
+      groups.set(key, {
+        ...it,
+        row_ids: it.id ? [it.id] : [],
+        size_breakdown: sizeBreakdown,
+        size_unit_prices: it.size_code && unitPrice != null ? { [it.size_code]: unitPrice } : {},
+        total_qty: qty,
+        quantity: qty,
+        line_total: lineTotal,
+        _distinctPrices: unitPrice != null ? new Set([unitPrice]) : new Set(),
+      });
+      continue;
+    }
+
+    const group = groups.get(key);
+    if (it.id) group.row_ids.push(it.id);
+    if (it.size_code && unitPrice != null) {
+      group.size_unit_prices[it.size_code] = unitPrice;
+      group._distinctPrices.add(unitPrice);
+    }
+
+    if (it.size_breakdown && typeof it.size_breakdown === "object") {
+      for (const [sz, info] of Object.entries(it.size_breakdown)) {
+        const szQty = typeof info === "object" && info !== null ? Number(info.qty) || 0 : Number(info) || 0;
+        if (szQty > 0) {
+          const prevQty = Number(group.size_breakdown[sz]?.qty) || 0;
+          group.size_breakdown[sz] = { qty: prevQty + szQty, surcharge: 0 };
+        }
+      }
+    } else if (it.size_code && qty > 0) {
+      const prevQty = Number(group.size_breakdown[it.size_code]?.qty) || 0;
+      group.size_breakdown[it.size_code] = { qty: prevQty + qty, surcharge: 0 };
+    }
+
+    group.total_qty += qty;
+    group.quantity += qty;
+    group.line_total += lineTotal;
+    if (!group.price_override_reason && it.price_override_reason) {
+      group.price_override_reason = it.price_override_reason;
+    }
+  }
+
+  return Array.from(groups.values(), (group) => {
+    const distinct = group._distinctPrices;
+    const uniformPrice = distinct.size === 1 ? [...distinct][0] : null;
+    const cleaned = { ...group, unit_price: uniformPrice };
+    delete cleaned._distinctPrices;
+    return cleaned;
+  });
+}
+
 function buildOrderViewModel(row, items = [], payments = [], statusLogs = []) {
-  const primaryItem = items[0] || {};
+  const groupedItems = groupOrderItemsForView(items);
+  const primaryItem = groupedItems[0] || {};
   const totalQty =
-    items.reduce((sum, it) => sum + (Number(it.total_qty) || 0), 0) ||
+    groupedItems.reduce((sum, it) => sum + (Number(it.total_qty) || 0), 0) ||
     Number(primaryItem.total_qty) ||
     0;
-  const combinedSizes = items.reduce((combined, item) => {
+  const combinedSizes = groupedItems.reduce((combined, item) => {
     if (item.size_breakdown && typeof item.size_breakdown === "object") {
       for (const [sizeCode, sizeData] of Object.entries(item.size_breakdown)) {
         const current = combined[sizeCode] || {};
@@ -183,13 +266,14 @@ function buildOrderViewModel(row, items = [], payments = [], statusLogs = []) {
     savedMethod || primaryItem.custom_method || "Sablon DTF";
 
   const productSummary =
-    items.length > 1
-      ? `${productBaseName} • ${colorName} • ${totalQty} pcs (+${items.length - 1} item)`
+    groupedItems.length > 1
+      ? `${productBaseName} • ${colorName} • ${totalQty} pcs (+${groupedItems.length - 1} item)`
       : `${productBaseName} • ${colorName} • ${totalQty} pcs`;
 
   const subtotal = Number(row.subtotal_amount ?? row.subtotal) || 0;
   const discount = Number(row.discount_amount) || 0;
-  const total = Number(row.total_amount) || Math.max(0, subtotal - discount);
+  const additionalCost = Number(row.additional_cost) || 0;
+  const total = Number(row.total_amount) || Math.max(0, subtotal - discount) + additionalCost;
 
   const verifiedPayments = payments.filter(
     (p) => String(p.status).toUpperCase() === "VERIFIED"
@@ -256,6 +340,7 @@ function buildOrderViewModel(row, items = [], payments = [], statusLogs = []) {
     notes: row.notes || primaryItem.production_notes || "-",
     subtotal,
     discount,
+    additionalCost,
     discountNote: "",
     total,
     dpPaid,
@@ -270,7 +355,7 @@ function buildOrderViewModel(row, items = [], payments = [], statusLogs = []) {
     aiPredictionStatus: row.ai_prediction_status || (aiDays ? "COMPLETED" : "PENDING"),
     aiPredictionMessage: row.ai_prediction_message || "",
     aiQueueLoad: aiDays ? `Model ${row.ai_model_version || "AI"} · ${Number(row.ai_prediction_total_quantity) || totalQty} pcs dianalisis` : "Belum tersedia",
-    items,
+    items: groupedItems,
     payments,
     statusLogs: statusLogs.map((log) => ({
       id: log.id,
