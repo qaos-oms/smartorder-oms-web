@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import AuthLayout from '../components/AuthLayout';
-import { authApi } from '../services/api';
+import AuthLayout from '../../../components/AuthLayout';
+import { authApi } from '../../../services/api';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');

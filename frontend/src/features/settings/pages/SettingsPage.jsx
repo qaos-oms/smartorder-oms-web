@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Upload, UserRound } from "lucide-react";
-import { useAuth } from "../context/useAuth";
+import { useAuth } from "../../../context/useAuth";
 
 const ORGANIZATION = "PT QA'OS Kreasi Indonesia";
 const MAX_AVATAR_DATA_LENGTH = 80 * 1024;
