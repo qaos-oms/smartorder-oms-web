@@ -112,6 +112,7 @@ function normalizeOrderItem(rawItem, fallbackDeadline = "-") {
         `Katalog Posisi ${printPosition}`;
 
   return {
+    ...rawItem,
     id: rawItem?.id,
     productName: fullName,
     material: material || "-",

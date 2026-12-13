@@ -38,9 +38,19 @@ function extractQuantitiesFromItemOrOrder(item, fallbackOrder) {
     }
   }
 
+  if (Object.keys(result).length === 0 && typeof item?.sizes === "string") {
+    for (const part of item.sizes.split(",")) {
+      const match = part.trim().match(/^([A-Za-z0-9\s]+?)\s*\((\d+)\)$/);
+      if (match && Number(match[2]) > 0) {
+        result[match[1].trim()] = String(Number(match[2]));
+      }
+    }
+  }
+
   if (
     Object.keys(result).length === 0 &&
     fallbackOrder &&
+    (!Array.isArray(fallbackOrder.items) || fallbackOrder.items.length <= 1) &&
     typeof fallbackOrder.sizes === "string"
   ) {
     for (const part of fallbackOrder.sizes.split(",")) {
@@ -103,7 +113,7 @@ function buildInitialItemDraft(rawItem, order, index = 0) {
     custom_print_notes: item.custom_print_notes || "",
     design_size: item.design_size || "",
     design_link: item.design_link || "",
-    fallbackName: item.productName || item.product_name || (index === 0 ? order?.productName : "") || "",
+    fallbackName: item.product_name || item.productName || (index === 0 ? order?.productName : "") || "",
     fallbackMaterial: item.material || (index === 0 ? order?.material : "") || "",
     fallbackColor: item.color || item.color_name || (index === 0 ? order?.color : "") || "Standar",
     fallbackSleeve: sleeveVal || "Short Sleeve",

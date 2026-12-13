@@ -222,15 +222,40 @@ async function resolveItemColorId(client, item, fallbackColorId = null) {
   return fallbackColorId;
 }
 
-async function resolveItemSleeveId(client, item, fallbackSleeveId = null) {
+async function resolveNoneSleeveIdForProduct(client, productId, materialId) {
+  if (productId && materialId) {
+    const pasNoneRes = await client.query(
+      `SELECT pas.sleeve_type_id
+       FROM product_available_sizes pas
+       LEFT JOIN sleeve_types st ON st.id = pas.sleeve_type_id
+       WHERE pas.product_id = $1 AND pas.material_id = $2
+         AND (pas.sleeve_type_id IS NULL OR LOWER(st.name) IN ('none', 'na'))
+       ORDER BY pas.sleeve_type_id NULLS LAST
+       LIMIT 1`,
+      [productId, materialId]
+    );
+    if (pasNoneRes.rows.length) {
+      return pasNoneRes.rows[0].sleeve_type_id;
+    }
+  }
+  const noneRes = await client.query(
+    `SELECT id FROM sleeve_types WHERE LOWER(name) = 'none' LIMIT 1`
+  );
+  return noneRes.rows.length ? noneRes.rows[0].id : null;
+}
+
+async function resolveItemSleeveId(client, item, productId, materialId, fallbackSleeveId = null) {
   if (item.sleeve_type_id !== undefined) {
-    return item.sleeve_type_id && item.sleeve_type_id !== "none"
-      ? Number(item.sleeve_type_id)
-      : null;
+    if (!item.sleeve_type_id || item.sleeve_type_id === "none") {
+      return resolveNoneSleeveIdForProduct(client, productId, materialId);
+    }
+    return Number(item.sleeve_type_id);
   }
   const sleeveName = String(item.sleeve_type || item.sleeveType || item.sleeve || "").trim();
   if (sleeveName) {
-    if (sleeveName.toLowerCase() === "none") return null;
+    if (sleeveName.toLowerCase() === "none") {
+      return resolveNoneSleeveIdForProduct(client, productId, materialId);
+    }
     const foundSleeve = await client.query(
       "SELECT id FROM sleeve_types WHERE LOWER(name) = LOWER($1) LIMIT 1",
       [sleeveName]
@@ -356,7 +381,13 @@ async function prepareOrderItems(client, items, options = {}) {
       }
     }
 
-    const sleeveTypeId = await resolveItemSleeveId(client, item, null);
+    const sleeveTypeId = await resolveItemSleeveId(
+      client,
+      item,
+      productId,
+      materialId,
+      null
+    );
     const { printConfigId, printCode } = await resolveItemPrintConfig(
       client,
       item,
