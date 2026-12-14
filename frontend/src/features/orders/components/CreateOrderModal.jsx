@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, MessageSquareText, Pencil, Plus, Trash2, X } from "lucide-react";
+import { motion } from "framer-motion";
+import { Check, ChevronLeft, ChevronRight, ClipboardList, MessageSquareText, Pencil, Plus, Trash2, X } from "lucide-react";
 import { orderApi } from "../../../services/orderService";
 import "../../../styles/css/create-order-modal.css";
 
@@ -466,10 +467,26 @@ export default function CreateOrderModal({ onClose, onCreated }) {
   };
 
   return (
-    <div className="create-order-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose?.(); }}>
-      <section className="create-order-modal" role="dialog" aria-modal="true" aria-labelledby="create-order-title">
+    <motion.div
+      className="create-order-overlay"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
+      onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose?.(); }}
+    >
+      <motion.section
+        className="create-order-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="create-order-title"
+        initial={{ opacity: 0, y: 18, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 12, scale: 0.96 }}
+        transition={{ type: "spring", stiffness: 360, damping: 28 }}
+      >
         <header className="create-order-header">
-          <div className="create-order-brand"><span>Q</span><div><h2 id="create-order-title">Formulir Pesanan</h2><p>Buat pesanan baru untuk PT QA'OS Kreasi Indonesia</p></div></div>
+          <div className="create-order-brand"><span><ClipboardList size={19} aria-hidden="true" /></span><div><h2 id="create-order-title">Formulir Pesanan</h2><p>Buat pesanan baru untuk PT QA'OS Kreasi Indonesia</p></div></div>
           <button type="button" className="create-order-close" onClick={onClose} disabled={saving} aria-label="Tutup"><X size={19} /></button>
         </header>
         <nav className="create-order-steps" aria-label="Langkah formulir">
@@ -566,7 +583,7 @@ export default function CreateOrderModal({ onClose, onCreated }) {
         </main>
 
         <footer className="create-order-footer"><span>{step === 3 ? "Data dapat ditinjau kembali sebelum disimpan." : "Simpan setelah data pelanggan dan produk lengkap."}</span><div>{step > 0 && <button type="button" className="create-order-secondary" onClick={() => { setError(""); setStep((current) => current - 1); }}><ChevronLeft size={15} /> Kembali</button>}{step < 3 ? <button type="button" className="create-order-primary" onClick={nextStep}>Lanjut: {STEPS[step + 1]} <ChevronRight size={15} /></button> : <button type="button" className="create-order-primary" onClick={submitOrder} disabled={saving}>{saving ? "Menyimpan…" : "Simpan Pesanan"}</button>}</div></footer>
-      </section>
-    </div>
+      </motion.section>
+    </motion.div>
   );
 }
