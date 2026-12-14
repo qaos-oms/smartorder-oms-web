@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Check, Upload, UserRound } from "lucide-react";
 import { motion } from "framer-motion";
 import PageTransition from "../../../components/common/PageTransition";
@@ -51,6 +51,7 @@ function resizeAvatar(file) {
 export default function SettingsPage() {
   const { user, updateProfile } = useAuth();
   const fileInputRef = useRef(null);
+  const [prevUser, setPrevUser] = useState(user);
   const [username, setUsername] = useState(user?.username || "");
   const [email, setEmail] = useState(user?.email || "");
   const [avatarDataUrl, setAvatarDataUrl] = useState(user?.avatar_data_url || "");
@@ -58,11 +59,12 @@ export default function SettingsPage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  useEffect(() => {
+  if (user !== prevUser) {
+    setPrevUser(user);
     setUsername(user?.username || "");
     setEmail(user?.email || "");
     setAvatarDataUrl(user?.avatar_data_url || "");
-  }, [user]);
+  }
 
   const handlePhotoChange = async (event) => {
     const file = event.target.files?.[0];

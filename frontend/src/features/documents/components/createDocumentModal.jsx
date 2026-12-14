@@ -73,6 +73,7 @@ export default function CreateDocumentModal({
   });
   const [notes, setNotes] = useState("");
   const [includeSignature, setIncludeSignature] = useState(true);
+  const [includeStamp, setIncludeStamp] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const activeDocMeta = useMemo(
@@ -105,7 +106,6 @@ export default function CreateDocumentModal({
     [orders, effectiveOrderId]
   );
 
-  // Hitung nomor urut KHUSUS per kelompok jenis dokumen (QTN sendiri, INV-DP sendiri, INV-PL sendiri, SJ sendiri)
   const docNumber = useMemo(() => {
     const year = new Date().getFullYear();
     const prefixWithYear = `${activeDocMeta.prefix}-${year}-`;
@@ -142,6 +142,7 @@ export default function CreateDocumentModal({
       due_date: dueDate,
       notes: notes.trim() || activeDocMeta.defaultNote,
       include_signature: includeSignature,
+      include_stamp: includeStamp,
     };
 
     try {
@@ -298,7 +299,15 @@ export default function CreateDocumentModal({
               />
             </div>
 
-            <div className="doc-field" style={{ marginTop: "12px" }}>
+            <div
+              className="doc-field"
+              style={{
+                marginTop: "12px",
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "18px",
+              }}
+            >
               <label
                 style={{
                   display: "inline-flex",
@@ -321,7 +330,32 @@ export default function CreateDocumentModal({
                     cursor: "pointer",
                   }}
                 />
-                <span>Sertakan Tanda Tangan & Stempel Digital Direktur</span>
+                <span>Sertakan Tanda Tangan</span>
+              </label>
+
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  cursor: "pointer",
+                  fontWeight: 600,
+                  color: "#171B2B",
+                  marginBottom: 0,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={includeStamp}
+                  onChange={(e) => setIncludeStamp(e.target.checked)}
+                  style={{
+                    width: "16px",
+                    height: "16px",
+                    accentColor: "#362D80",
+                    cursor: "pointer",
+                  }}
+                />
+                <span>Sertakan Stempel Perusahaan</span>
               </label>
             </div>
           </div>

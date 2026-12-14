@@ -4,7 +4,13 @@ const { renderInvoiceDp } = require("./pdf/invoiceDpTemplate");
 const { renderInvoicePelunasan } = require("./pdf/invoicePelunasanTemplate");
 const { renderSuratJalan } = require("./pdf/suratJalanTemplate");
 
-function buildDocumentPdf(docData, res) {
+function buildDocumentPdf(docRecord, res, options = {}) {
+  const docData = {
+    ...docRecord,
+    include_signature: options.includeSignature ?? true,
+    include_stamp: options.includeStamp ?? true,
+  };
+
   const doc = new PDFDocument({
     size: "A4",
     margins: { top: 30, bottom: 30, left: 32, right: 32 },

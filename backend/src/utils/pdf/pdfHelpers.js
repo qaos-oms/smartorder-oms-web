@@ -22,14 +22,12 @@ const formatDateSlash = (dateStr) => {
   return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
 };
 
-// Memecah string ukuran misal "M (30), L (40), XL (25)" menjadi array baris item
 function parseSizeRows(docData) {
   const descText = docData.product_name || "-";
   const unitPrice = Number(docData.unit_price) || 0;
   const totalQty = Number(docData.quantity) || 1;
   const rawDesc = docData.product_description || "";
 
-  // Cari bagian ukuran yang berpola "M (30), L (40)"
   const segments = rawDesc.split("•").map((s) => s.trim());
   const sizeSegment =
     segments.find((s) => /\([0-9]+\)/.test(s)) || segments[segments.length - 1] || "";
@@ -61,7 +59,87 @@ function parseSizeRows(docData) {
   ];
 }
 
-// Header Kiri (Logo + PT QAOS) & Header Kanan (Kotak Judul + Metadata)
+function drawCompanyBrandBlock(doc, leftX = 36, topY = 26) {
+  const logoPath = path.join(__dirname, "../../assets/logo-dokumen.png");
+  if (fs.existsSync(logoPath)) {
+    doc.image(logoPath, leftX + 2, topY, {
+      fit: [46, 40],
+      align: "center",
+      valign: "center",
+    });
+  } else {
+    doc
+      .fillColor("#111111")
+      .font("Helvetica-Bold")
+      .fontSize(22)
+      .text("Q", leftX + 12, topY + 6);
+    doc.fontSize(8).text("QA'OS", leftX + 8, topY + 28);
+  }
+
+  const titleX = leftX + 56;
+  const titleY = topY + 13;
+  const companyName = "PT QAOS KREASI INDONESIA";
+
+  doc
+    .fillColor("#000000")
+    .font("Helvetica-Bold")
+    .fontSize(13.5)
+    .text(companyName, titleX, titleY);
+
+  const titleW = doc.widthOfString(companyName);
+  doc
+    .moveTo(titleX, titleY + 16)
+    .lineTo(titleX + titleW, titleY + 16)
+    .lineWidth(1.3)
+    .strokeColor("#000000")
+    .stroke();
+
+  doc
+    .fillColor("#111111")
+    .font("Helvetica")
+    .fontSize(7.8)
+    .text("DESA PAGELARAN-CIOMAS, BOGOR INDONESIA, 16610", leftX + 4, topY + 46)
+    .fontSize(8.2)
+    .text("Phone", leftX + 4, topY + 59)
+    .text(": 085159271090", leftX + 42, topY + 59)
+    .text("Email", leftX + 4, topY + 72)
+    .text(": qaoskreasiindonesia@gmail.com", leftX + 42, topY + 72)
+    .text("Website :", leftX + 4, topY + 85)
+    .fillColor("#1155CC")
+    .text("https://www.instagram.com/qa.officialstore/", leftX + 4, topY + 97, {
+      underline: true,
+    });
+}
+
+function drawStampAndSignature(doc, docData = {}, boxX, boxW, areaTopY) {
+  const stampW = 50;
+  const stampH = 50;
+  const ttdW = 132;
+  const ttdH = 56;
+
+  const ttdX = boxX + (boxW - ttdW) / 2;
+  const stampX = boxX + (boxW - stampW) / 2;
+
+  const stampPath = path.join(__dirname, "../../assets/stempel-dokumen.png");
+  if (docData.include_stamp !== false && fs.existsSync(stampPath)) {
+    doc.image(stampPath, stampX, areaTopY, {
+      fit: [stampW, stampH],
+      align: "center",
+      valign: "center",
+    });
+  }
+
+  const ttdPath = path.join(__dirname, "../../assets/ttd-dokumen.png");
+  if (docData.include_signature !== false && fs.existsSync(ttdPath)) {
+    doc.image(ttdPath, ttdX, areaTopY - 3, {
+      fit: [ttdW, ttdH],
+      align: "center",
+      valign: "center",
+    });
+  }
+}
+
+// Header Lengkap untuk Quotation & Invoice
 function drawExactHeader(doc, docData, config = {}) {
   const {
     docTitle = "INVOICE",
@@ -73,53 +151,8 @@ function drawExactHeader(doc, docData, config = {}) {
   const rightBoxX = 365;
   const rightBoxW = 194;
 
-  const logoPath = path.join(__dirname, "../../assets/logo-qaos.png");
-  if (fs.existsSync(logoPath)) {
-    doc.image(logoPath, leftX, 32, { width: 52 });
-  } else {
-    doc
-      .fillColor("#111111")
-      .font("Helvetica-Bold")
-      .fontSize(22)
-      .text("Q", leftX + 12, 32);
-    doc.fontSize(8).text("QA'OS", leftX + 8, 54);
-  }
+  drawCompanyBrandBlock(doc, leftX, 26);
 
-  // Nama PT (Bold + Underline)
-  const titleX = leftX + 60;
-  const companyName = "PT QAOS KREASI INDONESIA";
-  doc
-    .fillColor("#000000")
-    .font("Helvetica-Bold")
-    .fontSize(13.5)
-    .text(companyName, titleX, 44);
-  const titleW = doc.widthOfString(companyName);
-  doc
-    .moveTo(titleX, 59)
-    .lineTo(titleX + titleW, 59)
-    .lineWidth(1.2)
-    .strokeColor("#000000")
-    .stroke();
-
-  // Detail Kontak Perusahaan
-  doc
-    .fillColor("#111111")
-    .font("Helvetica")
-    .fontSize(7.8)
-    .text("DESA PAGELARAN CIOMAS, BOGOR INDONESIA, 16610", leftX + 4, 70);
-
-  doc
-    .text("Phone", leftX + 4, 83)
-    .text(": 085159271090", leftX + 42, 83)
-    .text("Email", leftX + 4, 96)
-    .text(": qaoskreasiindonesia@gmail.com", leftX + 42, 96)
-    .text("Website :", leftX + 4, 109)
-    .fillColor("#111111")
-    .text("https://www.instagram.com/qa.officialstore/", leftX + 4, 121, {
-      underline: true,
-    });
-
-  // Kotak Judul Dokumen Kanan Atas (Abu-abu Border Hitam Tebal)
   doc
     .rect(rightBoxX, 34, rightBoxW, 22)
     .lineWidth(1.5)
@@ -130,7 +163,6 @@ function drawExactHeader(doc, docData, config = {}) {
     .fontSize(12)
     .text(docTitle, rightBoxX, 40, { width: rightBoxW, align: "center" });
 
-  // Baris Metadata Kanan (invoice#, Account #, Date, Terms)
   const metaItems = [
     [numberLabel, docData.document_number || "-"],
     ["Account #", docData.order_code || "-"],
@@ -152,24 +184,22 @@ function drawExactHeader(doc, docData, config = {}) {
     metaY += 14;
   });
 
-  // Garis pemisah tipis ke blok "To"
   doc
-    .moveTo(leftX, 134)
-    .lineTo(559, 134)
+    .moveTo(leftX, 136)
+    .lineTo(559, 136)
     .lineWidth(0.5)
     .strokeColor("#D1D5DB")
     .stroke();
 
-  // Blok "To"
   doc
     .fillColor("#000000")
     .font("Helvetica-Bold")
     .fontSize(9)
-    .text("To", leftX + 2, 139);
+    .text("To", leftX + 2, 141);
 
   doc
-    .moveTo(leftX, 152)
-    .lineTo(559, 152)
+    .moveTo(leftX, 154)
+    .lineTo(559, 154)
     .lineWidth(0.5)
     .strokeColor("#D1D5DB")
     .stroke();
@@ -178,24 +208,23 @@ function drawExactHeader(doc, docData, config = {}) {
     .fillColor("#000000")
     .font("Helvetica-Bold")
     .fontSize(8.5)
-    .text(docData.contact_person || docData.customer_name || "-", leftX + 6, 156);
+    .text(docData.contact_person || docData.customer_name || "-", leftX + 6, 158);
   doc
     .font("Helvetica")
     .fontSize(8.5)
-    .text(docData.phone || "-", leftX + 6, 169);
+    .text(docData.phone || "-", leftX + 6, 171);
   doc
     .font("Helvetica-Bold")
     .fontSize(8.5)
-    .text(docData.customer_name || "-", leftX + 6, 182);
+    .text(docData.customer_name || "-", leftX + 6, 184);
 }
 
-// Blok Rekening BCA & Tanda Tangan Muhamad Fahmi Fikri (Persis Referensi)
-function drawPaymentAndSignature(doc, startY) {
+// Blok Rekening BCA & TTD/Stempel untuk Quotation & Invoice
+function drawPaymentAndSignature(doc, startY, docData = {}) {
   const leftX = 36;
-  const rightSignX = 415;
-  const rightSignW = 144;
+  const rightSignX = 410;
+  const rightSignW = 150;
 
-  // Kiri: Informasi Rekening BCA
   doc
     .fillColor("#000000")
     .font("Helvetica")
@@ -211,8 +240,7 @@ function drawPaymentAndSignature(doc, startY) {
       startY + 41
     );
 
-  // Kanan Bawah: Hormat Kami & Tanda Tangan
-  const signY = startY + 95;
+  const signY = startY + 90;
   doc
     .fillColor("#000000")
     .font("Helvetica")
@@ -230,23 +258,14 @@ function drawPaymentAndSignature(doc, startY) {
       align: "center",
     });
 
-  const ttdPath = path.join(__dirname, "../../assets/ttd-direktur.png");
-  if (fs.existsSync(ttdPath)) {
-    doc.image(ttdPath, rightSignX + 17, signY + 22, {
-      width: 110,
-      height: 55,
-      fit: [110, 55],
-      align: "center",
-    });
-  }
+  drawStampAndSignature(doc, docData, rightSignX, rightSignW, signY + 24);
 
-  const signerName = "MUHAMAD FAHMI FIKRI";
-  const nameY = signY + 80;
+  const nameY = signY + 82;
   doc
     .fillColor("#000000")
     .font("Helvetica-Bold")
     .fontSize(8.8)
-    .text(signerName, rightSignX, nameY, {
+    .text("MUHAMAD FAHMI FIKRI", rightSignX, nameY, {
       width: rightSignW,
       align: "center",
       underline: true,
@@ -266,6 +285,8 @@ module.exports = {
   formatRupiahDecimal,
   formatDateSlash,
   parseSizeRows,
+  drawCompanyBrandBlock,
+  drawStampAndSignature,
   drawExactHeader,
   drawPaymentAndSignature,
 };

@@ -34,6 +34,7 @@ export async function createDocumentApi(payload) {
       due_date: payload.due_date,
       notes: payload.notes,
       include_signature: payload.include_signature ?? true,
+      include_stamp: payload.include_stamp ?? true,
     }),
   });
 
@@ -48,10 +49,16 @@ export async function createDocumentApi(payload) {
 export async function downloadDocumentPdfApi(
   documentId,
   documentNumber,
-  includeSignature = true
+  includeSignature = true,
+  includeStamp = true
 ) {
+  const params = new URLSearchParams({
+    include_signature: String(includeSignature),
+    include_stamp: String(includeStamp),
+  });
+
   const response = await fetch(
-    `${API_URL}/api/documents/${documentId}/download?include_signature=${includeSignature}`
+    `${API_URL}/api/documents/${documentId}/download?${params.toString()}`
   );
   if (!response.ok) {
     throw new Error("Gagal mengunduh file PDF dari server");

@@ -1,49 +1,21 @@
-const fs = require("fs");
-const path = require("path");
-const { formatDateSlash, parseSizeRows } = require("./pdfHelpers");
+const {
+  formatDateSlash,
+  parseSizeRows,
+  drawCompanyBrandBlock,
+  drawStampAndSignature,
+} = require("./pdfHelpers");
 
 function renderSuratJalan(doc, docData) {
   const leftX = 32;
   const pageRightX = 562;
-  const bannerX = 288; // Digeser ke kanan supaya TIDAK menabrak "PT QAOS KREASI INDONESIA"
+  const bannerX = 335;
   const bannerW = pageRightX - bannerX;
   const blackLineEndX = 468;
 
-  // 1. KIRI ATAS: Logo Q QA'OS + PT QAOS KREASI INDONESIA + Alamat & Kontak
-  const logoPath = path.join(__dirname, "../../assets/logo-qaos.png");
-  if (fs.existsSync(logoPath)) {
-    doc.image(logoPath, leftX + 4, 24, { width: 54 });
-  } else {
-    doc
-      .fillColor("#111111")
-      .font("Helvetica-Bold")
-      .fontSize(24)
-      .text("Q", leftX + 16, 24);
-    doc.fontSize(9).text("QA'OS", leftX + 10, 48);
-  }
+  // 1. KIRI ATAS: Logo + PT QAOS KREASI INDONESIA + Kontak (dari pdfHelpers.js)
+  drawCompanyBrandBlock(doc, leftX, 24);
 
-  doc
-    .fillColor("#000000")
-    .font("Helvetica-Bold")
-    .fontSize(12.5)
-    .text("PT QAOS KREASI INDONESIA", leftX + 66, 42);
-
-  doc
-    .fillColor("#111111")
-    .font("Helvetica")
-    .fontSize(7.8)
-    .text("DESA PAGELARAN-CIOMAS, BOGOR INDONESIA, 16610", leftX + 10, 72)
-    .fontSize(8.2)
-    .text("Phone", leftX + 10, 86)
-    .text(": 085159271090", leftX + 48, 86)
-    .text("Email", leftX + 10, 100)
-    .text(": qaoskreasiindonesia@gmail.com", leftX + 48, 100)
-    .text("Website :", leftX + 10, 114)
-    .text("https://www.instagram.com/qa.officialstore/", leftX + 10, 127, {
-      underline: true,
-    });
-
-  // 2. KANAN ATAS: Kotak SURAT JALAN + Transaction Num. # / Date # / Customer # / Alamat #
+  // 2. KANAN ATAS: Kotak SURAT JALAN + Metadata
   doc
     .rect(bannerX, 26, bannerW, 22)
     .lineWidth(1.5)
@@ -51,14 +23,14 @@ function renderSuratJalan(doc, docData) {
 
   doc
     .fillColor("#000000")
-    .font("Times-Bold")
+    .font("Helvetica-Bold")
     .fontSize(12.5)
     .text("SURAT JALAN", bannerX, 31, { width: bannerW, align: "center" });
 
-  const labelRightX = 384;
-  const valStartX = 390;
+  const labelRightX = bannerX + 86;
+  const valStartX = labelRightX + 8;
   const valWidth = pageRightX - valStartX;
-  let metaY = 58;
+  let metaY = 56;
 
   const headerFields = [
     ["Transaction Num. #", docData.document_number || docData.order_code || "-"],
@@ -69,35 +41,35 @@ function renderSuratJalan(doc, docData) {
   headerFields.forEach(([label, value]) => {
     doc
       .fillColor("#000000")
-      .font("Times-Bold")
-      .fontSize(8.8)
-      .text(label, bannerX, metaY, {
-        width: labelRightX - bannerX,
+      .font("Helvetica-Bold")
+      .fontSize(8.5)
+      .text(label, bannerX - 10, metaY, {
+        width: labelRightX - (bannerX - 10),
         align: "right",
       });
 
     doc
-      .font("Times-Roman")
-      .fontSize(8.8)
+      .font("Helvetica")
+      .fontSize(8.5)
       .text(value, valStartX, metaY, { width: valWidth });
 
-    metaY += 15;
+    metaY += 14;
   });
 
   // Baris Alamat #
   doc
     .fillColor("#000000")
-    .font("Times-Bold")
-    .fontSize(8.8)
-    .text("Alamat #", bannerX, metaY, {
-      width: labelRightX - bannerX,
+    .font("Helvetica-Bold")
+    .fontSize(8.5)
+    .text("Alamat #", bannerX - 10, metaY, {
+      width: labelRightX - (bannerX - 10),
       align: "right",
     });
 
   const addressText = docData.address || "-";
   doc
-    .font("Times-Roman")
-    .fontSize(8.6)
+    .font("Helvetica")
+    .fontSize(8.3)
     .text(addressText, valStartX, metaY, {
       width: valWidth,
       lineGap: 2,
@@ -109,11 +81,11 @@ function renderSuratJalan(doc, docData) {
   });
 
   // 3. TABEL 4 KOLOM: SIZE | Description | Qty | Satuan
-  const tableTop = Math.max(metaY + addrHeight + 22, 182);
+  const tableTop = Math.max(metaY + addrHeight + 22, 168);
 
   doc
     .fillColor("#000000")
-    .font("Times-Bold")
+    .font("Helvetica-Bold")
     .fontSize(9)
     .text("SIZE", leftX + 2, tableTop)
     .text("Description", leftX + 75, tableTop)
@@ -139,7 +111,7 @@ function renderSuratJalan(doc, docData) {
 
     doc
       .fillColor("#000000")
-      .font("Times-Roman")
+      .font("Helvetica")
       .fontSize(8.8)
       .text(item.size, leftX + 2, rowY, { width: 68 })
       .text(item.description, leftX + 75, rowY, { width: 270 })
@@ -167,7 +139,7 @@ function renderSuratJalan(doc, docData) {
 
   doc
     .fillColor("#000000")
-    .font("Times-Roman")
+    .font("Helvetica")
     .fontSize(8.8)
     .text("Total", leftX + 310, bottomLineY + 3, { width: 34, align: "right" })
     .text(String(totalQty), leftX + 350, bottomLineY + 3, {
@@ -175,27 +147,20 @@ function renderSuratJalan(doc, docData) {
       align: "right",
     });
 
-  // 5. TANDA TANGAN: PENGIRIM DI KIRI, PENERIMA DI KANAN
-  const signTopY = bottomLineY + 48;
+  // 5. TANDA TANGAN & STEMPEL: PENGIRIM DI KIRI, PENERIMA DI KANAN
+  const signTopY = bottomLineY + 42;
   const senderX = leftX + 35;
   const senderW = 165;
-  const nameY = signTopY + 55;
+  const nameY = signTopY + 64;
 
   doc
     .fillColor("#000000")
-    .font("Times-Roman")
+    .font("Helvetica")
     .fontSize(9)
     .text("Pengirim", senderX, signTopY, { width: senderW, align: "center" });
 
-  const ttdPath = path.join(__dirname, "../../assets/ttd-direktur.png");
-  if (docData.include_signature !== false && fs.existsSync(ttdPath)) {
-    doc.image(ttdPath, senderX + 22, signTopY + 4, {
-      width: 120,
-      height: 66,
-      fit: [120, 66],
-      align: "center",
-    });
-  }
+  // Stempel & TTD dari pdfHelpers.js
+  drawStampAndSignature(doc, docData, senderX, senderW, signTopY + 11);
 
   doc
     .fillColor("#000000")
@@ -217,7 +182,7 @@ function renderSuratJalan(doc, docData) {
   const receiverW = 175;
   doc
     .fillColor("#000000")
-    .font("Times-Roman")
+    .font("Helvetica")
     .fontSize(9)
     .text("Penerima", receiverX, signTopY, { width: receiverW, align: "center" })
     .font("Helvetica")
