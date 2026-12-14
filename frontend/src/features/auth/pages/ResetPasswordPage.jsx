@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import AuthLayout from '../../../components/AuthLayout';
+import { useAuth } from '../../../context/useAuth';
 import { authApi } from '../../../services/api';
 
 export default function ResetPasswordPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { clearSession } = useAuth();
   const token = searchParams.get('token') || '';
 
   const [newPassword, setNewPassword] = useState('');
@@ -39,12 +41,12 @@ export default function ResetPasswordPage() {
         newPassword,
         confirmPassword,
       });
-      setSuccessMessage(res.message || 'Password berhasil diubah.');
-      setNewPassword('');
-      setConfirmPassword('');
-      setTimeout(() => {
-        navigate('/login', { replace: true });
-      }, 1800);
+      const message = res.message || 'Password berhasil diubah. Silakan login dengan password baru Anda.';
+      clearSession();
+      navigate('/login', {
+        replace: true,
+        state: { successMessage: message },
+      });
     } catch (err) {
       setError(err.message || 'Gagal mengubah password.');
     } finally {

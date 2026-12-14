@@ -1,3 +1,6 @@
+import { motion } from 'framer-motion';
+import PageTransition from './common/PageTransition';
+import { item } from './common/pageTransitionVariants';
 import '../styles/auth.css';
 import logoQaos from '../assets/logo-qaos.png';
 
@@ -16,20 +19,23 @@ export function BrandLogo({ size = 24 }) {
 export default function AuthLayout({ children, showBrand = false }) {
   return (
     <main className="auth-page">
-      <section className="auth-card">
-        {showBrand && (
-          <div className="auth-brand">
-            <div className="auth-brand-badge">
-              <BrandLogo size={44} />
-            </div>
-            <div className="auth-brand-wordmark">
-              <span className="auth-brand-primary">smartorder</span>
-              <span className="auth-brand-accent">.oms</span>
-            </div>
-          </div>
-        )}
-        {children}
-      </section>
+      <PageTransition>
+        <motion.section variants={item} className="auth-card">
+          {showBrand && (
+            <motion.div variants={item} className="auth-brand">
+              <div className="auth-brand-badge">
+                <BrandLogo size={44} />
+              </div>
+              <div className="brand-info auth-brand-info">
+                <h2>
+                  QA&apos;OS <span className="brand-oms">SmartOrder</span>
+                </h2>
+              </div>
+            </motion.div>
+          )}
+          {children}
+        </motion.section>
+      </PageTransition>
     </main>
   );
 }
