@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import AuthLayout from '../../../components/AuthLayout';
 import { useAuth } from '../../../context/useAuth';
 
@@ -23,6 +23,7 @@ function EyeIcon({ open }) {
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login } = useAuth();
 
   const [identifier, setIdentifier] = useState('');
@@ -30,6 +31,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const successMessage = location.state?.successMessage || '';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -59,6 +61,9 @@ export default function LoginPage() {
       </header>
 
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
+        {successMessage && !error && (
+          <div className="auth-alert auth-alert--success">{successMessage}</div>
+        )}
         {error && <div className="auth-alert auth-alert--error">{error}</div>}
 
         <div className="auth-field">

@@ -38,14 +38,20 @@ export function AuthProvider({ children }) {
     return res.user;
   };
 
+  const clearSession = () => {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    setUser(null);
+  };
+
   const logout = async () => {
     try {
-      await authApi.logout();
+      if (localStorage.getItem(TOKEN_STORAGE_KEY)) {
+        await authApi.logout();
+      }
     } catch {
       // Stateless JWT logout proceeds even if the network call fails
     } finally {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-      setUser(null);
+      clearSession();
     }
   };
 
@@ -56,7 +62,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, updateProfile }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, clearSession, updateProfile }}>
       {children}
     </AuthContext.Provider>
   );
