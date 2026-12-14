@@ -127,8 +127,7 @@ function renderInvoiceDp(doc, docData) {
     calcY += 15;
   });
 
-  // Bagian Rekening BCA & TTD Muhamad Fahmi Fikri
-  drawPaymentAndSignature(doc, bottomTableY + 35);
+  drawPaymentAndSignature(doc, bottomTableY + 35, docData);
 }
 
 module.exports = { renderInvoiceDp };

@@ -24,6 +24,7 @@ export default function Sidebar({
 }) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [showHelpModal, setShowHelpModal] = useState(false);
   const navigate = useNavigate();
   const { logout } = useAuth();
 
@@ -42,7 +43,7 @@ export default function Sidebar({
       localStorage.removeItem("user");
       setShowLogoutConfirm(false);
       onCloseMobile?.();
-      navigate("/login", { replace: true });
+      navigate("/", { replace: true });
     }
   };
 
@@ -87,7 +88,7 @@ export default function Sidebar({
 
           <div className="brand-info">
             <h2>
-              smartorder<span className="brand-oms">.oms</span>
+              QA&apos;OS <span className="brand-oms">SmartOrder</span>
             </h2>
             <span>ADMIN WORKSPACE</span>
           </div>
@@ -148,7 +149,14 @@ export default function Sidebar({
 
             <p>Hubungi tim pengelola sistem jika ada kendala.</p>
 
-            <button type="button" className="help-link">
+            <button
+              type="button"
+              className="help-link"
+              onClick={() => {
+                onCloseMobile?.();
+                setShowHelpModal(true);
+              }}
+            >
               Pusat bantuan
               <ExternalLink size={11} />
             </button>
@@ -166,6 +174,7 @@ export default function Sidebar({
         </div>
       </aside>
 
+      {/* MODAL KONFIRMASI LOGOUT */}
       {showLogoutConfirm && (
         <div
           style={{
@@ -279,6 +288,184 @@ export default function Sidebar({
                 <LogOut size={14} />
                 Ya, Keluar
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PUSAT BANTUAN */}
+      {showHelpModal && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1200,
+            background: "rgba(15, 23, 42, 0.45)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+          onClick={() => setShowHelpModal(false)}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: "430px",
+              background: "#ffffff",
+              borderRadius: "18px",
+              border: "1px solid #e2e8f0",
+              boxShadow: "0 24px 48px -12px rgba(15, 23, 42, 0.22)",
+              padding: "24px",
+            }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="help-modal-title"
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: "14px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <div
+                  style={{
+                    width: "38px",
+                    height: "38px",
+                    borderRadius: "11px",
+                    background: "#eff6ff",
+                    border: "1px solid #dbeafe",
+                    color: "#2563eb",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <CircleHelp size={19} />
+                </div>
+                <div>
+                  <h3
+                    id="help-modal-title"
+                    style={{
+                      margin: 0,
+                      fontSize: "16px",
+                      fontWeight: 700,
+                      color: "#0f172a",
+                    }}
+                  >
+                    Pusat Bantuan QA&apos;OS SmartOrder
+                  </h3>
+                  <span style={{ fontSize: "12px", color: "#64748b" }}>
+                    PT QA&apos;OS Kreasi Indonesia
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowHelpModal(false)}
+                aria-label="Tutup bantuan"
+                style={{
+                  width: "30px",
+                  height: "30px",
+                  borderRadius: "8px",
+                  border: "1px solid #e2e8f0",
+                  background: "#f8fafc",
+                  color: "#64748b",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer",
+                }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+                borderRadius: "12px",
+                padding: "14px 16px",
+                marginBottom: "16px",
+                fontSize: "13px",
+                color: "#334155",
+                lineHeight: 1.55,
+              }}
+            >
+              <strong
+                style={{
+                  display: "block",
+                  marginBottom: "8px",
+                  color: "#0f172a",
+                  fontSize: "13.5px",
+                }}
+              >
+                Panduan Singkat Penggunaan:
+              </strong>
+              <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "6px" }}>
+                <li>
+                  <strong>Pesanan &amp; AI:</strong> Buat pesanan di menu{" "}
+                  <em>Pesanan</em>; estimasi waktu produksi otomatis dihitung sistem AI.
+                </li>
+                <li>
+                  <strong>Dokumen:</strong> Terbitkan Quotation, Invoice, atau Surat
+                  Jalan melalui menu <em>Dokumen</em>.
+                </li>
+                <li>
+                  <strong>Laporan Excel:</strong> Klik <em>Unduh Ringkasan</em> di
+                  kanan atas <em>Dashboard</em> untuk export rekap penjualan.
+                </li>
+              </ul>
+            </div>
+
+            <div style={{ display: "flex", gap: "10px" }}>
+              <button
+                type="button"
+                onClick={() => setShowHelpModal(false)}
+                style={{
+                  flex: 1,
+                  height: "40px",
+                  borderRadius: "11px",
+                  border: "1px solid #e2e8f0",
+                  background: "#ffffff",
+                  color: "#475569",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Tutup
+              </button>
+
+              <a
+                href="https://wa.me/6285218339171?text=Halo%20Tim%20IT%20SmartOrder%20OMS%2C%20saya%20membutuhkan%20bantuan."
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  flex: 1.3,
+                  height: "40px",
+                  borderRadius: "11px",
+                  background: "linear-gradient(135deg, #2d3270 0%, #2660a4 100%)",
+                  color: "#ffffff",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  textDecoration: "none",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                }}
+              >
+                Hubungi Admin IT
+                <ExternalLink size={13} />
+              </a>
             </div>
           </div>
         </div>

@@ -111,7 +111,13 @@ export default function DocumentsPage({ orders = [] }) {
   const [currentPage, setCurrentPage] = useState(1);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [feedback, setFeedback] = useState(null);
+  const [feedback, setFeedback] = useState({
+    isOpen: false,
+    variant: "success",
+    title: "",
+    message: "",
+    badgeText: "",
+  });
   const dateInputRef = useRef(null);
 
   const fetchDocuments = useCallback(async () => {
@@ -275,6 +281,26 @@ export default function DocumentsPage({ orders = [] }) {
     }
   };
 
+  const getSavedDocSignPrefs = (docId) => {
+    try {
+      const raw = localStorage.getItem(`qaos_doc_sign_${docId}`);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const saveDocSignPrefs = (docId, includeSignature, includeStamp) => {
+    try {
+      localStorage.setItem(
+        `qaos_doc_sign_${docId}`,
+        JSON.stringify({ includeSignature, includeStamp })
+      );
+    } catch {
+      // Abaikan jika storage penuh
+    }
+  };
+
   const handleCreateDocumentSubmit = async (payload) => {
     try {
       const created = await createDocumentApi(payload);
@@ -282,26 +308,38 @@ export default function DocumentsPage({ orders = [] }) {
       await fetchDocuments();
 
       const createdDoc = created?.document || created;
+      const includeSig = payload.include_signature ?? true;
+      const includeStp = payload.include_stamp ?? true;
+      const finalDocNumber =
+        createdDoc?.document_number || payload.document_number || "";
+
       if (createdDoc?.id) {
+        saveDocSignPrefs(createdDoc.id, includeSig, includeStp);
         await downloadDocumentPdfApi(
           createdDoc.id,
-          createdDoc.document_number || payload.document_number,
-          payload.include_signature ?? true
+          finalDocNumber,
+          includeSig,
+          includeStp
         );
       }
 
       setFeedback({
-        type: "success",
-        title: "Dokumen Berhasil Diterbitkan",
-        message: `Dokumen ${
-          payload.document_number || ""
-        } berhasil dibuat, tersimpan di database, dan diunduh sebagai PDF.`,
+        isOpen: true,
+        variant: "success",
+        title: "Dokumen Berhasil Diterbitkan!",
+        message: `Dokumen PDF "${finalDocNumber}.pdf" telah dibuat, tersimpan di database, dan otomatis terunduh ke perangkat Anda.`,
+        badgeText: finalDocNumber,
       });
     } catch (err) {
+      setIsCreateOpen(false);
       setFeedback({
-        type: "error",
+        isOpen: true,
+        variant: "danger",
         title: "Gagal Menerbitkan Dokumen",
-        message: err.message || "Terjadi kesalahan saat membuat dokumen.",
+        message:
+          err.message ||
+          "Terjadi kendala saat membuat dokumen PDF. Silakan coba kembali.",
+        badgeText: "",
       });
     }
   };
@@ -310,16 +348,20 @@ export default function DocumentsPage({ orders = [] }) {
     try {
       const docNumber =
         doc.document_number || doc.doc_number || `DOKUMEN-${doc.id}`;
-      await downloadDocumentPdfApi(
-        doc.id,
-        docNumber,
-        doc.include_signature ?? true
-      );
+      const savedPrefs = getSavedDocSignPrefs(doc.id);
+      const includeSig =
+        savedPrefs?.includeSignature ?? doc.include_signature ?? true;
+      const includeStp =
+        savedPrefs?.includeStamp ?? doc.include_stamp ?? true;
+
+      await downloadDocumentPdfApi(doc.id, docNumber, includeSig, includeStp);
     } catch (err) {
       setFeedback({
-        type: "error",
+        isOpen: true,
+        variant: "danger",
         title: "Gagal Mengunduh PDF",
         message: err.message || "File PDF dokumen belum tersedia.",
+        badgeText: "",
       });
     }
   };
@@ -669,10 +711,14 @@ export default function DocumentsPage({ orders = [] }) {
         onSubmitDocument={handleCreateDocumentSubmit}
       />
 
-      {/* TOAST FEEDBACK */}
+      {/* MODAL FEEDBACK BERHASIL / GAGAL */}
       <ActionFeedbackModal
-        feedback={feedback}
-        onClose={() => setFeedback(null)}
+        isOpen={feedback.isOpen}
+        onClose={() => setFeedback((prev) => ({ ...prev, isOpen: false }))}
+        variant={feedback.variant}
+        title={feedback.title}
+        message={feedback.message}
+        badgeText={feedback.badgeText}
       />
     </PageTransition>
   );

@@ -12,8 +12,7 @@ import {
 } from "lucide-react";
 import ExcelJS from "exceljs";
 import { motion } from "framer-motion";
-import PageTransition from "../../../components/common/PageTransition";
-import { item } from "../../../components/common/pageTransitionVariants";
+import { scrollReveal } from "../../../components/common/pageTransitionVariants";
 import "../../../styles/css/documents.css";
 import "../../../styles/css/order-list.css";
 import "../../../styles/css/dashboard.css";
@@ -306,7 +305,14 @@ export default function DashboardPage({
         right: { style: "thin", color: { argb: "FFCBD5E1" } },
       };
 
-      const setKpiPair = (rowIdx, labelRange, valRange, label, val, isCurrency = false) => {
+      const setKpiPair = (
+        rowIdx,
+        labelRange,
+        valRange,
+        label,
+        val,
+        isCurrency = false
+      ) => {
         sheet.mergeCells(labelRange);
         sheet.mergeCells(valRange);
         const startLabel = labelRange.split(":")[0];
@@ -333,7 +339,6 @@ export default function DashboardPage({
           vCell.numFmt = '"Rp "#,##0';
         }
 
-        // Terapkan border ke semua sel dalam range
         const row = sheet.getRow(rowIdx);
         row.height = 24;
         [1, 2, 3, 4, 6, 7, 8, 9].forEach((cIdx) => {
@@ -342,9 +347,27 @@ export default function DashboardPage({
       };
 
       setKpiPair(4, "A4:B4", "C4:D4", "Total Nilai Transaksi", totalOmzet, true);
-      setKpiPair(4, "F4:G4", "H4:I4", "Total Pesanan Masuk", `${totalPesanan} Pesanan`);
-      setKpiPair(5, "A5:B5", "C5:D5", "Dalam Produksi / Siap Kirim", `${dalamProduksi} Pesanan`);
-      setKpiPair(5, "F5:G5", "H5:I5", "Menunggu DP / Quotation", `${menungguDp} Pesanan`);
+      setKpiPair(
+        4,
+        "F4:G4",
+        "H4:I4",
+        "Total Pesanan Masuk",
+        `${totalPesanan} Pesanan`
+      );
+      setKpiPair(
+        5,
+        "A5:B5",
+        "C5:D5",
+        "Dalam Produksi / Siap Kirim",
+        `${dalamProduksi} Pesanan`
+      );
+      setKpiPair(
+        5,
+        "F5:G5",
+        "H5:I5",
+        "Menunggu DP / Quotation",
+        `${menungguDp} Pesanan`
+      );
       setKpiPair(6, "A6:B6", "C6:D6", "Pesanan Selesai", `${selesai} Pesanan`);
 
       // 3. Sisipkan Gambar Grafik PNG (Baris 8 s/d 23)
@@ -386,7 +409,12 @@ export default function DashboardPage({
         };
         cell.alignment = {
           vertical: "middle",
-          horizontal: i === 6 ? "right" : i === 0 || i === 2 || i === 7 || i === 8 ? "center" : "left",
+          horizontal:
+            i === 6
+              ? "right"
+              : i === 0 || i === 2 || i === 7 || i === 8
+                ? "center"
+                : "left",
         };
         cell.border = kpiBorder;
       });
@@ -493,10 +521,17 @@ export default function DashboardPage({
     }
   };
 
+  const revealProps = {
+    variants: scrollReveal,
+    initial: "hidden",
+    whileInView: "visible",
+    viewport: { once: true, amount: 0.12 },
+  };
+
   return (
-    <PageTransition className="dashboard-page">
+    <div className="dashboard-page">
       {/* HEADER */}
-      <motion.div variants={item} className="dashboard-header">
+      <motion.div {...revealProps} className="dashboard-header">
         <div>
           <span className="documents-eyebrow">OVERVIEW & BUSINESS INSIGHT</span>
           <h1>Dashboard &amp; Analitik Bisnis</h1>
@@ -530,7 +565,7 @@ export default function DashboardPage({
       </motion.div>
 
       {/* HERO BANNER SAPAAN */}
-      <motion.div variants={item} className="dashboard-hero-banner">
+      <motion.div {...revealProps} className="dashboard-hero-banner">
         <div className="dashboard-hero-content">
           <span className="dashboard-greeting-pill">
             <GreetingIcon size={13} strokeWidth={2.3} color={iconColor} />
@@ -568,7 +603,7 @@ export default function DashboardPage({
       </motion.div>
 
       {/* CONTAINER EMBED DASHBOARD DATA SCIENCE (STREAMLIT) */}
-      <motion.div variants={item} className="dashboard-embed-wrapper">
+      <motion.div {...revealProps} className="dashboard-embed-wrapper">
         {isLoading && (
           <div className="dashboard-embed-loader">
             <div className="dashboard-spinner" />
@@ -608,7 +643,7 @@ export default function DashboardPage({
       </motion.div>
 
       {/* PESANAN TERBARU (SAMA PERSIS DENGAN TABEL DAFTAR PESANAN) */}
-      <motion.section variants={item} className="order-table-card">
+      <motion.section {...revealProps} className="order-table-card">
         <div className="dashboard-recent-toolbar">
           <div>
             <h3>Pesanan Terbaru</h3>
@@ -704,10 +739,10 @@ export default function DashboardPage({
         </div>
       </motion.section>
 
-      <motion.footer variants={item} className="order-footer">
+      <motion.footer {...revealProps} className="order-footer">
         <span>© 2026 SmartOrder OMS</span>
         <span>PT QA&apos;OS Kreasi Indonesia</span>
       </motion.footer>
-    </PageTransition>
+    </div>
   );
 }

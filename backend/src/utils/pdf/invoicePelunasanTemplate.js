@@ -122,7 +122,7 @@ function renderInvoicePelunasan(doc, docData) {
     calcY += 15;
   });
 
-  drawPaymentAndSignature(doc, bottomTableY + 35);
+  drawPaymentAndSignature(doc, bottomTableY + 35, docData);
 }
 
 module.exports = { renderInvoicePelunasan };

@@ -380,12 +380,29 @@ export default function OrderDetailPage({ order, onBack, onUpdateOrder }) {
     }
   };
 
-  const handleCreateDocument = async (payload) => {
+const handleCreateDocument = async (payload) => {
     try {
       const result = await createDocumentApi(payload);
       setActiveModal(null);
       const documents = await fetchAllDocuments();
       if (documents) setAllDocuments(documents);
+
+      const includeSig = payload.include_signature ?? true;
+      const includeStp = payload.include_stamp ?? true;
+
+      if (result?.document?.id) {
+        try {
+          localStorage.setItem(
+            `qaos_doc_sign_${result.document.id}`,
+            JSON.stringify({
+              includeSignature: includeSig,
+              includeStamp: includeStp,
+            })
+          );
+        } catch {
+          // Abaikan jika storage penuh
+        }
+      }
 
       showFeedbackModal(
         "success",
@@ -397,7 +414,8 @@ export default function OrderDetailPage({ order, onBack, onUpdateOrder }) {
       await downloadDocumentPdfApi(
         result.document.id,
         result.document.document_number,
-        payload.include_signature
+        includeSig,
+        includeStp
       );
     } catch (err) {
       setActiveModal(null);

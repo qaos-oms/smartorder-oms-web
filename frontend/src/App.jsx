@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./context/useAuth";
+import LandingPage from "./features/landing/pages/LandingPage";
 import LoginPage from "./features/auth/pages/LoginPage";
 import ForgotPasswordPage from "./features/auth/pages/ForgotPasswordPage";
 import ResetPasswordPage from "./features/auth/pages/ResetPasswordPage";
 import MainLayout from "./components/layout/MainLayout";
+import HelpCenterPage from "./features/help-center/pages/HelpCenterPage";
 import DashboardPage from "./features/dashboard/pages/DashboardPage";
 import OrderListPage from "./features/orders/pages/OrderListPage";
 import OrderDetailPage from "./features/orders/pages/OrderDetailPage";
@@ -15,7 +17,7 @@ import SettingsPage from "./features/settings/pages/SettingsPage";
 import { orderApi } from "./services/orderService";
 import "./App.css";
 
-function ProtectedRoute({ children }) {
+function HomeEntry() {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -32,10 +34,10 @@ function ProtectedRoute({ children }) {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <LandingPage />;
   }
 
-  return children;
+  return <OrdersWorkspace />;
 }
 
 function PublicAuthRoute({ children }) {
@@ -127,6 +129,10 @@ function OrdersWorkspace() {
       return <SettingsPage />;
     }
 
+    if (activeMenu === "Pusat Bantuan") {
+      return <HelpCenterPage onNavigateMenu={handleMenuChange} />;
+    }
+
     if (selectedOrder) {
       return (
         <OrderDetailPage
@@ -209,14 +215,7 @@ export default function App() {
         }
       />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
-      <Route
-        path="/"
-        element={
-          <ProtectedRoute>
-            <OrdersWorkspace />
-          </ProtectedRoute>
-        }
-      />
+      <Route path="/" element={<HomeEntry />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
