@@ -16,4 +16,4 @@ Thumbs.db
 .seed-state.json
 backend/.seed-state.json
 !frontend/src/context
-!backend/src/context
+!backend/src/context~

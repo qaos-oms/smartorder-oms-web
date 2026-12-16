@@ -511,7 +511,7 @@ export default function OrderListPage({
                       color: "#64748B",
                     }}
                   >
-                    Seluruh item &amp; riwayat pesanan akan dihapus permanen.
+                    Pesanan beserta rincian produk, pembayaran, riwayat status, dan dokumen yang tertaut akan dihapus permanen.
                   </p>
                 </div>
               </div>

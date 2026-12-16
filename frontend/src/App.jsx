@@ -126,6 +126,13 @@ function OrdersWorkspace() {
           String(item.dbId) !== String(deletedOrderId)
       )
     );
+    setSelectedOrder((current) =>
+      current &&
+      String(current.id) !== String(deletedOrderId) &&
+      String(current.dbId) !== String(deletedOrderId)
+        ? current
+        : null
+    );
   }, []);
 
   const handleOrderCreated = (createdOrder) => {

@@ -1,5 +1,6 @@
 const express = require("express");
 const router = express.Router();
+const { authenticateJWT, requireRoles } = require("../middleware/auth.middleware");
 const validate = require("../middleware/validate");
 const {
   createProductSchema,
@@ -8,6 +9,8 @@ const {
   colorSchema,
 } = require("../validators/schemas");
 const catalogController = require("../controllers/catalogController");
+
+router.use(authenticateJWT, requireRoles("ADMIN", "OWNER"));
 
 router.get("/", catalogController.getCatalog);
 router.post("/products", validate(createProductSchema), catalogController.createProduct);
