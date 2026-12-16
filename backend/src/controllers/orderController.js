@@ -387,6 +387,7 @@ const createOrder = async (req, res) => {
     return res.status(err.status || 500).json({ message: err.message || "Gagal membuat pesanan." });
   }
 };
+
 const getAllOrders = async (req, res) => {
   try {
     const rows = await orderService.getOrderListRows();
@@ -396,6 +397,7 @@ const getAllOrders = async (req, res) => {
     return res.status(500).json({ message: "Gagal mengambil daftar pesanan." });
   }
 };
+
 const getDeadlineNotifications = async (req, res) => {
   try {
     return res.json(await orderService.getDeadlineNotifications());
@@ -404,6 +406,7 @@ const getDeadlineNotifications = async (req, res) => {
     return res.status(500).json({ message: "Gagal mengambil notifikasi deadline." });
   }
 };
+
 const getOrderById = async (req, res) => {
   try {
     const detail = await orderService.getOrderById(req.params.id);
@@ -414,6 +417,7 @@ const getOrderById = async (req, res) => {
     return res.status(500).json({ message: "Gagal mengambil detail pesanan." });
   }
 };
+
 const predictOrderDuration = async (req, res) => {
   try {
     const result = await orderService.predictOrderDuration(req.params.id);
@@ -428,6 +432,7 @@ const predictOrderDuration = async (req, res) => {
     return res.status(err.status || 500).json({ message: err.message || "Prediksi pesanan gagal." });
   }
 };
+
 // PATCH /api/orders/:id/status
 const updateOrderStatus = async (req, res) => {
   try {
@@ -452,6 +457,22 @@ const updateOrderDetails = async (req, res) => {
     return res.status(err.status || 500).json({ message: err.message || "Gagal menyimpan perubahan pesanan." });
   }
 };
+
+const deleteOrder = async (req, res) => {
+  try {
+    const deleted = await orderService.deleteOrder(req.params.id);
+    return res.json({
+      message: "Pesanan berhasil dihapus.",
+      id: deleted.order_number || deleted.id,
+    });
+  } catch (err) {
+    console.error("Error deleteOrder:", err);
+    return res
+      .status(err.status || 500)
+      .json({ message: err.message || "Gagal menghapus pesanan." });
+  }
+};
+
 module.exports = {
   createOrder,
   getAllOrders,
@@ -461,4 +482,5 @@ module.exports = {
   predictOrderDuration,
   updateOrderStatus,
   updateOrderDetails,
+  deleteOrder,
 };

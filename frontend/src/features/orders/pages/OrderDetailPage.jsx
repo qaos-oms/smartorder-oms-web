@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
   Pencil,
+  Trash2,
   FileText,
   Phone,
   Building2,
@@ -14,6 +15,7 @@ import {
   ArrowRight,
   X,
   Receipt,
+  Loader2,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import PageTransition from "../../../components/common/PageTransition";
@@ -36,6 +38,30 @@ const STATUS_STEPS = [
   { key: "Siap Dikirim", title: "Siap dikirim", desc: "QC selesai, siap pengiriman" },
   { key: "Selesai", title: "Pesanan selesai", desc: "Barang diterima & pelunasan beres" },
 ];
+
+const RAW_TO_UI_STATUS = {
+  DRAFT: "Quotation",
+  QUOTATION: "Quotation",
+  QUOTATION_SENT: "Quotation",
+  WAITING_DP: "Menunggu DP",
+  "MENUNGGU DP": "Menunggu DP",
+  DP_PENDING: "Menunggu DP",
+  IN_PRODUCTION: "Produksi",
+  PRODUCTION: "Produksi",
+  PRODUKSI: "Produksi",
+  READY_TO_SHIP: "Siap Dikirim",
+  READY: "Siap Dikirim",
+  "SIAP DIKIRIM": "Siap Dikirim",
+  COMPLETED: "Selesai",
+  DONE: "Selesai",
+  SELESAI: "Selesai",
+};
+
+function normalizeOrderStatus(rawStatus) {
+  if (!rawStatus) return "Quotation";
+  const key = String(rawStatus).trim().toUpperCase();
+  return RAW_TO_UI_STATUS[key] || "Quotation";
+}
 
 const formatCurrency = (value) =>
   new Intl.NumberFormat("id-ID").format(value || 0);
@@ -157,7 +183,7 @@ function mapOrderToView(order) {
     discountNote: order?.discountNote || "",
     total: order?.total ?? 0,
     dpPaid: order?.dpPaid ?? 0,
-    status: order?.status || "Quotation",
+    status: normalizeOrderStatus(order?.status),
     deadline: deadlineValue,
     aiEstimationDays: order?.aiEstimationDays ?? 0,
     aiFinishDate: order?.aiFinishDate || "-",
@@ -173,6 +199,7 @@ function mapOrderToView(order) {
 }
 
 function StatusBadge({ status }) {
+  const normalized = normalizeOrderStatus(status);
   const statusClass = {
     Produksi: "production",
     "Menunggu DP": "waiting",
@@ -182,25 +209,33 @@ function StatusBadge({ status }) {
   };
 
   return (
-    <span className={`order-status ${statusClass[status] || ""}`}>
+    <span className={`order-status ${statusClass[normalized] || ""}`}>
       <span className="status-dot" />
-      {status}
+      {normalized}
     </span>
   );
 }
 
-export default function OrderDetailPage({ order, onBack, onUpdateOrder }) {
+export default function OrderDetailPage({
+  order,
+  onBack,
+  onUpdateOrder,
+  onDeleteOrder,
+}) {
   const initialData = mapOrderToView(order);
   const [currentOrder, setCurrentOrder] = useState(initialData);
   const [allDocuments, setAllDocuments] = useState([]);
   const [activeModal, setActiveModal] = useState(null);
   const [selectedStatus, setSelectedStatus] = useState(initialData.status);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [isDeletingOrder, setIsDeletingOrder] = useState(false);
   const [previousOrder, setPreviousOrder] = useState(order);
 
   if (order !== previousOrder) {
+    const mapped = mapOrderToView(order);
     setPreviousOrder(order);
-    setCurrentOrder(mapOrderToView(order));
-    setSelectedStatus(order?.status || "Quotation");
+    setCurrentOrder(mapped);
+    setSelectedStatus(mapped.status);
   }
 
   const [feedback, setFeedback] = useState({
@@ -209,6 +244,7 @@ export default function OrderDetailPage({ order, onBack, onUpdateOrder }) {
     title: "",
     message: "",
     badgeText: "",
+    redirectAfterClose: false,
   });
   const [predictionError, setPredictionError] = useState("");
   const predictionLoading = currentOrder.aiPredictionStatus === "PENDING";
@@ -285,13 +321,20 @@ export default function OrderDetailPage({ order, onBack, onUpdateOrder }) {
     };
   }, [fetchAllDocuments]);
 
-  const showFeedbackModal = (variant, title, message, badgeText = "") => {
+  const showFeedbackModal = (
+    variant,
+    title,
+    message,
+    badgeText = "",
+    redirectAfterClose = false
+  ) => {
     setFeedback({
       isOpen: true,
       variant,
       title,
       message,
       badgeText,
+      redirectAfterClose,
     });
   };
 
@@ -301,27 +344,38 @@ export default function OrderDetailPage({ order, onBack, onUpdateOrder }) {
       ? Math.min(100, Math.round((currentOrder.dpPaid / currentOrder.total) * 100))
       : 0;
 
-  const currentStepIndex = STATUS_STEPS.findIndex(
-    (s) => s.key === currentOrder.status
+  const normalizedCurrentStatus = normalizeOrderStatus(currentOrder.status);
+  const currentStepIndex = Math.max(
+    0,
+    STATUS_STEPS.findIndex((s) => s.key === normalizedCurrentStatus)
   );
   const predictionIsLate = currentOrder.aiDiffText.includes("melewati deadline");
 
   const handleStatusChange = async (newStatus) => {
-    try {
-      const updatedFromServer = await orderApi.updateStatus(
-        currentOrder.id,
-        newStatus
-      );
+    if (isUpdatingStatus) return;
+    setIsUpdatingStatus(true);
 
-      setCurrentOrder(mapOrderToView(updatedFromServer));
+    try {
+      const [updatedFromServer] = await Promise.all([
+        orderApi.updateStatus(currentOrder.id, newStatus),
+        new Promise((resolve) => setTimeout(resolve, 450)),
+      ]);
+
+      const mappedUpdated = mapOrderToView(updatedFromServer);
+      const stepLabel =
+        STATUS_STEPS.find((s) => s.key === mappedUpdated.status)?.title ||
+        mappedUpdated.status;
+
+      setCurrentOrder(mappedUpdated);
+      setSelectedStatus(mappedUpdated.status);
       onUpdateOrder?.(updatedFromServer);
       setActiveModal(null);
 
       showFeedbackModal(
         "success",
         "Status Pesanan Diperbarui!",
-        `Tahapan produksi pesanan ${currentOrder.id} kini berada pada status "${newStatus}".`,
-        newStatus
+        `Tahapan produksi pesanan ${currentOrder.id} kini berada pada tahap "${stepLabel}".`,
+        stepLabel
       );
     } catch (err) {
       showFeedbackModal(
@@ -329,6 +383,40 @@ export default function OrderDetailPage({ order, onBack, onUpdateOrder }) {
         "Gagal Memperbarui Status",
         err.message || "Terjadi kendala saat memperbarui status ke server."
       );
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  };
+
+  const handleConfirmDeleteOrder = async () => {
+    if (isDeletingOrder) return;
+    setIsDeletingOrder(true);
+
+    try {
+      await Promise.all([
+        orderApi.delete(currentOrder.id),
+        new Promise((resolve) => setTimeout(resolve, 450)),
+      ]);
+
+      setActiveModal(null);
+      onDeleteOrder?.(currentOrder.id);
+
+      showFeedbackModal(
+        "success",
+        "Pesanan Berhasil Dihapus!",
+        `Pesanan ${currentOrder.id} (${currentOrder.customer}) telah dihapus secara permanen dari sistem.`,
+        currentOrder.id,
+        true
+      );
+    } catch (err) {
+      setActiveModal(null);
+      showFeedbackModal(
+        "danger",
+        "Gagal Menghapus Pesanan",
+        err.message || "Terjadi kendala saat menghapus pesanan dari server."
+      );
+    } finally {
+      setIsDeletingOrder(false);
     }
   };
 
@@ -380,7 +468,7 @@ export default function OrderDetailPage({ order, onBack, onUpdateOrder }) {
     }
   };
 
-const handleCreateDocument = async (payload) => {
+  const handleCreateDocument = async (payload) => {
     try {
       const result = await createDocumentApi(payload);
       setActiveModal(null);
@@ -464,6 +552,20 @@ const handleCreateDocument = async (payload) => {
           <button
             type="button"
             className="btn-outline-edit"
+            onClick={() => setActiveModal("delete")}
+            style={{
+              color: "#DC2626",
+              borderColor: "#FECACA",
+              background: "#FEF2F2",
+            }}
+          >
+            <Trash2 size={14} />
+            Hapus
+          </button>
+
+          <button
+            type="button"
+            className="btn-outline-edit"
             onClick={() => setActiveModal("edit")}
           >
             <Pencil size={14} />
@@ -490,7 +592,7 @@ const handleCreateDocument = async (payload) => {
           </p>
         </div>
 
-        <StatusBadge status={currentOrder.status} />
+        <StatusBadge status={normalizedCurrentStatus} />
       </motion.div>
 
       <motion.div variants={item} className="detail-grid">
@@ -643,7 +745,7 @@ const handleCreateDocument = async (payload) => {
                 type="button"
                 className="tracker-update-btn"
                 onClick={() => {
-                  setSelectedStatus(currentOrder.status);
+                  setSelectedStatus(normalizedCurrentStatus);
                   setActiveModal("status");
                 }}
               >
@@ -833,8 +935,12 @@ const handleCreateDocument = async (payload) => {
         </div>
       </motion.div>
 
+      {/* MODAL PERBARUI STATUS PESANAN */}
       {activeModal === "status" && (
-        <div className="modal-backdrop" onClick={() => setActiveModal(null)}>
+        <div
+          className="modal-backdrop"
+          onClick={() => !isUpdatingStatus && setActiveModal(null)}
+        >
           <div
             className="modal-card modal-status-card"
             onClick={(e) => e.stopPropagation()}
@@ -842,13 +948,14 @@ const handleCreateDocument = async (payload) => {
             <div className="modal-status-header">
               <div>
                 <h3>Perbarui status pesanan</h3>
-                <p>Pilih status terbaru sesuai kondisi pesanan.</p>
+                <p>Pilih tahapan terbaru sesuai kondisi pesanan.</p>
               </div>
 
               <button
                 type="button"
                 className="modal-close-square"
                 onClick={() => setActiveModal(null)}
+                disabled={isUpdatingStatus}
                 aria-label="Tutup modal"
               >
                 <X size={15} />
@@ -856,16 +963,17 @@ const handleCreateDocument = async (payload) => {
             </div>
 
             <div className="status-select-group">
-              <label htmlFor="order-status-select">Status pesanan</label>
+              <label htmlFor="order-status-select">Tahapan pesanan</label>
               <div className="select-wrapper">
                 <select
                   id="order-status-select"
                   value={selectedStatus}
                   onChange={(e) => setSelectedStatus(e.target.value)}
+                  disabled={isUpdatingStatus}
                 >
                   {STATUS_STEPS.map((step) => (
                     <option key={step.key} value={step.key}>
-                      {step.key}
+                      {step.title}
                     </option>
                   ))}
                 </select>
@@ -877,6 +985,7 @@ const handleCreateDocument = async (payload) => {
                 type="button"
                 className="btn-status-cancel"
                 onClick={() => setActiveModal(null)}
+                disabled={isUpdatingStatus}
               >
                 Batal
               </button>
@@ -885,8 +994,128 @@ const handleCreateDocument = async (payload) => {
                 type="button"
                 className="btn-status-save"
                 onClick={() => handleStatusChange(selectedStatus)}
+                disabled={isUpdatingStatus}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  opacity: isUpdatingStatus ? 0.75 : 1,
+                }}
               >
-                Simpan Status
+                {isUpdatingStatus && (
+                  <Loader2 size={14} className="animate-spin" />
+                )}
+                {isUpdatingStatus ? "Menyimpan..." : "Simpan Status"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI HAPUS PESANAN */}
+      {activeModal === "delete" && (
+        <div
+          className="modal-backdrop"
+          onClick={() => !isDeletingOrder && setActiveModal(null)}
+        >
+          <div
+            className="modal-card modal-status-card"
+            style={{ maxWidth: "430px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-status-header">
+              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                <div
+                  style={{
+                    width: "38px",
+                    height: "38px",
+                    borderRadius: "10px",
+                    background: "#FEF2F2",
+                    color: "#DC2626",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Trash2 size={18} />
+                </div>
+                <div>
+                  <h3>Hapus Pesanan Ini?</h3>
+                  <p>Seluruh item &amp; riwayat pesanan akan dihapus permanen.</p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="modal-close-square"
+                onClick={() => setActiveModal(null)}
+                disabled={isDeletingOrder}
+                aria-label="Tutup modal"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                padding: "12px 14px",
+                borderRadius: "10px",
+                background: "#F8FAFC",
+                border: "1px solid #E2E8F0",
+                fontSize: "12.5px",
+                color: "#334155",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+                marginBottom: "18px",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
+                <span style={{ color: "#64748B" }}>ID Pesanan</span>
+                <strong style={{ color: "#0F172A" }}>{currentOrder.id}</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
+                <span style={{ color: "#64748B" }}>Pelanggan</span>
+                <strong>{currentOrder.customer}</strong>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
+                <span style={{ color: "#64748B" }}>Total Nilai</span>
+                <strong>Rp {formatCurrency(currentOrder.total)}</strong>
+              </div>
+            </div>
+
+            <div className="modal-status-footer">
+              <button
+                type="button"
+                className="btn-status-cancel"
+                onClick={() => setActiveModal(null)}
+                disabled={isDeletingOrder}
+              >
+                Batal
+              </button>
+
+              <button
+                type="button"
+                className="btn-status-save"
+                onClick={handleConfirmDeleteOrder}
+                disabled={isDeletingOrder}
+                style={{
+                  background: "#DC2626",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  opacity: isDeletingOrder ? 0.75 : 1,
+                }}
+              >
+                {isDeletingOrder ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Trash2 size={14} />
+                )}
+                {isDeletingOrder ? "Menghapus..." : "Ya, Hapus Pesanan"}
               </button>
             </div>
           </div>
@@ -954,7 +1183,17 @@ const handleCreateDocument = async (payload) => {
 
       <ActionFeedbackModal
         isOpen={feedback.isOpen}
-        onClose={() => setFeedback((prev) => ({ ...prev, isOpen: false }))}
+        onClose={() => {
+          const shouldRedirect = feedback.redirectAfterClose;
+          setFeedback((prev) => ({
+            ...prev,
+            isOpen: false,
+            redirectAfterClose: false,
+          }));
+          if (shouldRedirect) {
+            onBack?.();
+          }
+        }}
         variant={feedback.variant}
         title={feedback.title}
         message={feedback.message}

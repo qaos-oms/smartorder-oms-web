@@ -1136,7 +1136,45 @@ async function updateOrderDetails(id, payload) {
   }
 }
 
+async function deleteOrder(id) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const numeric = /^\d+$/.test(String(id));
+    const result = await client.query(
+      `SELECT id, order_number FROM orders
+       WHERE ${numeric ? "id" : "order_number"} = $1 FOR UPDATE`,
+      [numeric ? Number(id) : id]
+    );
+    if (!result.rows.length) {
+      throw Object.assign(new Error("Pesanan tidak ditemukan."), { status: 404 });
+    }
+    const order = result.rows[0];
+
+    await client.query("DELETE FROM documents WHERE order_id = $1", [order.id]).catch(() => {});
+    await client.query("DELETE FROM payments WHERE order_id = $1", [order.id]);
+    await client.query("DELETE FROM order_status_logs WHERE order_id = $1", [order.id]);
+    await client.query("DELETE FROM order_items WHERE order_id = $1", [order.id]);
+    await client.query("DELETE FROM orders WHERE id = $1", [order.id]);
+
+    await client.query("COMMIT");
+    return order;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 module.exports = {
-  getOrderCatalog, createOrder, getOrderById, getOrderListRows, predictOrderDuration,
-  getDeadlineNotifications, updateOrderStatus, updateOrderDetails,
+  getOrderCatalog,
+  createOrder,
+  getOrderById,
+  getOrderListRows,
+  predictOrderDuration,
+  getDeadlineNotifications,
+  updateOrderStatus,
+  updateOrderDetails,
+  deleteOrder,
 };

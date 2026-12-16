@@ -6,11 +6,16 @@ import {
   ChevronLeft,
   ChevronRight,
   SlidersHorizontal,
+  Trash2,
+  X,
+  Loader2,
 } from "lucide-react";
 
 import { AnimatePresence, motion } from "framer-motion";
 import PageTransition from "../../../components/common/PageTransition";
 import { item } from "../../../components/common/pageTransitionVariants";
+import ActionFeedbackModal from "../../../components/common/ActionFeedbackModal";
+import { orderApi } from "../../../services/orderService";
 import "../../../styles/css/documents.css";
 import "../../../styles/css/order-list.css";
 
@@ -43,11 +48,22 @@ export default function OrderListPage({
   onRetry,
   onCreateOrder,
   onSelectOrder,
+  onDeleteOrder,
 }) {
   const [activeTab, setActiveTab] = useState("Semua Pesanan");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("Semua Status");
   const [page, setPage] = useState(1);
+
+  const [orderToDelete, setOrderToDelete] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [feedback, setFeedback] = useState({
+    isOpen: false,
+    variant: "success",
+    title: "",
+    message: "",
+    badgeText: "",
+  });
 
   const summaryStats = useMemo(() => {
     const totalOrders = orders.length;
@@ -119,6 +135,44 @@ export default function OrderListPage({
     setSearch("");
     setStatusFilter("Semua Status");
     setPage(1);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!orderToDelete || isDeleting) return;
+    const targetId = orderToDelete.id;
+    const targetCustomer = orderToDelete.customer;
+
+    try {
+      setIsDeleting(true);
+      await Promise.all([
+        orderApi.delete(targetId),
+        new Promise((resolve) => setTimeout(resolve, 450)),
+      ]);
+
+      setOrderToDelete(null);
+      onDeleteOrder?.(targetId);
+
+      setFeedback({
+        isOpen: true,
+        variant: "success",
+        title: "Pesanan Berhasil Dihapus!",
+        message: `Pesanan ${targetId} (${targetCustomer}) telah dihapus secara permanen dari sistem.`,
+        badgeText: targetId,
+      });
+    } catch (err) {
+      setOrderToDelete(null);
+      setFeedback({
+        isOpen: true,
+        variant: "danger",
+        title: "Gagal Menghapus Pesanan",
+        message:
+          err.message ||
+          "Terjadi kendala saat menghapus pesanan dari server. Silakan coba lagi.",
+        badgeText: "",
+      });
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -306,15 +360,34 @@ export default function OrderListPage({
                         <td className="deadline-cell">{order.deadline}</td>
 
                         <td>
-                          <button
-                            type="button"
-                            className="detail-button"
-                            onClick={() => onSelectOrder?.(order)}
-                            aria-label={`Lihat detail ${order.id}`}
-                            title="Lihat detail pesanan"
+                          <div
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "6px",
+                            }}
                           >
-                            <ChevronRight size={17} />
-                          </button>
+                            <button
+                              type="button"
+                              className="detail-button"
+                              onClick={() => onSelectOrder?.(order)}
+                              aria-label={`Lihat detail ${order.id}`}
+                              title="Lihat detail pesanan"
+                            >
+                              <ChevronRight size={17} />
+                            </button>
+
+                            <button
+                              type="button"
+                              className="detail-button"
+                              onClick={() => setOrderToDelete(order)}
+                              aria-label={`Hapus pesanan ${order.id}`}
+                              title="Hapus pesanan"
+                              style={{ color: "#DC2626" }}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -376,6 +449,186 @@ export default function OrderListPage({
         <span>© 2026 SmartOrder OMS</span>
         <span>PT QA&apos;OS Kreasi Indonesia</span>
       </motion.footer>
+
+      {/* MODAL KONFIRMASI HAPUS PESANAN */}
+      {orderToDelete && (
+        <div
+          className="doc-modal-backdrop"
+          style={{ zIndex: 1300 }}
+          onClick={() => !isDeleting && setOrderToDelete(null)}
+        >
+          <div
+            className="doc-modal-container"
+            style={{ maxWidth: "430px", padding: "22px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                justifyContent: "space-between",
+                gap: "12px",
+                marginBottom: "14px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "12px",
+                }}
+              >
+                <div
+                  style={{
+                    width: "38px",
+                    height: "38px",
+                    borderRadius: "10px",
+                    background: "#FEF2F2",
+                    color: "#DC2626",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Trash2 size={18} />
+                </div>
+                <div>
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: "15.5px",
+                      fontWeight: 700,
+                      color: "#0F172A",
+                    }}
+                  >
+                    Hapus Pesanan Ini?
+                  </h3>
+                  <p
+                    style={{
+                      margin: "2px 0 0",
+                      fontSize: "12.5px",
+                      color: "#64748B",
+                    }}
+                  >
+                    Seluruh item &amp; riwayat pesanan akan dihapus permanen.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="doc-modal-close"
+                onClick={() => setOrderToDelete(null)}
+                disabled={isDeleting}
+                aria-label="Tutup konfirmasi hapus"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                padding: "12px 14px",
+                borderRadius: "10px",
+                background: "#F8FAFC",
+                border: "1px solid #E2E8F0",
+                fontSize: "12.5px",
+                color: "#334155",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                }}
+              >
+                <span style={{ color: "#64748B" }}>ID Pesanan</span>
+                <strong style={{ color: "#0F172A" }}>{orderToDelete.id}</strong>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                }}
+              >
+                <span style={{ color: "#64748B" }}>Pelanggan</span>
+                <strong>{orderToDelete.customer}</strong>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                }}
+              >
+                <span style={{ color: "#64748B" }}>Total Nilai</span>
+                <strong>Rp {formatCurrency(orderToDelete.total)}</strong>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: "8px",
+                marginTop: "18px",
+              }}
+            >
+              <button
+                type="button"
+                className="btn-doc-cancel"
+                onClick={() => setOrderToDelete(null)}
+                disabled={isDeleting}
+              >
+                Batal
+              </button>
+
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={isDeleting}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "9px 16px",
+                  borderRadius: "10px",
+                  border: "none",
+                  background: "#DC2626",
+                  color: "#FFFFFF",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: isDeleting ? "not-allowed" : "pointer",
+                  opacity: isDeleting ? 0.75 : 1,
+                }}
+              >
+                {isDeleting ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Trash2 size={14} />
+                )}
+                {isDeleting ? "Menghapus..." : "Ya, Hapus Pesanan"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL FEEDBACK BERHASIL / GAGAL */}
+      <ActionFeedbackModal
+        isOpen={feedback.isOpen}
+        onClose={() => setFeedback((prev) => ({ ...prev, isOpen: false }))}
+        variant={feedback.variant}
+        title={feedback.title}
+        message={feedback.message}
+        badgeText={feedback.badgeText}
+      />
     </PageTransition>
   );
 }
