@@ -306,6 +306,7 @@ function EditOrderModalForm({
   const [discountNote, setDiscountNote] = useState(order?.discountNote || "");
   const [showPositionGuide, setShowPositionGuide] = useState(false);
   const [formError, setFormError] = useState("");
+  const [saving, setSaving] = useState(false);
   const [catalog, setCatalog] = useState(null);
 
   const updateItemAt = useCallback((index, updater) => {
@@ -769,8 +770,9 @@ function EditOrderModalForm({
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     setFormError("");
 
     for (let i = 0; i < orderItems.length; i += 1) {
@@ -960,7 +962,14 @@ function EditOrderModalForm({
       dpPaid: pricing.dpPaid,
     };
 
-    onSaveOrder?.(updatedOrder);
+    try {
+      setSaving(true);
+      await Promise.resolve(onSaveOrder?.(updatedOrder));
+    } catch (err) {
+      setFormError(err?.message || "Gagal menyimpan perubahan pesanan.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const bannerTitle = selectedProduct
@@ -982,7 +991,7 @@ function EditOrderModalForm({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          onClick={onClose}
+          onClick={() => !saving && onClose()}
         >
           <motion.div
             className="edit-modal-container"
@@ -1012,6 +1021,7 @@ function EditOrderModalForm({
                 type="button"
                 className="edit-modal-close"
                 onClick={onClose}
+                disabled={saving}
                 aria-label="Tutup modal"
               >
                 <X size={16} />
@@ -1607,12 +1617,17 @@ function EditOrderModalForm({
                   type="button"
                   className="btn-edit-cancel"
                   onClick={onClose}
+                  disabled={saving}
                 >
                   Batal
                 </button>
-                <button type="submit" className="btn-edit-save">
+                <button
+                  type="submit"
+                  className="btn-edit-save"
+                  disabled={saving}
+                >
                   <Check size={15} />
-                  Simpan Perubahan
+                  {saving ? "Menyimpan..." : "Simpan Perubahan"}
                 </button>
               </div>
             </form>
