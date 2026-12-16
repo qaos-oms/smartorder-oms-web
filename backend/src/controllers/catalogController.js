@@ -18,6 +18,25 @@ function makeMaterialCode(text) {
   return (cleaned || `MAT_${Date.now()}`).slice(0, 50);
 }
 
+let colorConstraintChecked = false;
+async function ensureColorCatalogConstraint() {
+  if (colorConstraintChecked) return;
+  try {
+    await db.query(`
+      ALTER TABLE colors
+      DROP CONSTRAINT IF EXISTS ck_product_colors_catalog_number;
+    `);
+    await db.query(`
+      ALTER TABLE colors
+      ADD CONSTRAINT ck_product_colors_catalog_number
+      CHECK (catalog_number IS NULL OR (catalog_number >= 1 AND catalog_number <= 999));
+    `);
+    colorConstraintChecked = true;
+  } catch (err) {
+    console.warn('Skip color constraint update:', err.message);
+  }
+}
+
 async function fetchFullCatalogData(client = db) {
   const [productsRes, materialsRes, prodMaterialsRes, colorsRes, printConfigsRes] =
     await Promise.all([
@@ -136,7 +155,6 @@ exports.createProduct = async (req, res, next) => {
 
     await client.query('BEGIN');
 
-    // 1. Cek apakah Jenis Produk sudah ada (case-insensitive) atau buat baru
     let productRes = await client.query(
       `SELECT id, code, name FROM products WHERE LOWER(name) = LOWER($1) LIMIT 1`,
       [cleanProductName]
@@ -191,7 +209,6 @@ exports.createProduct = async (req, res, next) => {
       );
       productId = insertProd.rows[0].id;
 
-      // Hubungkan semua warna aktif ke produk baru agar langsung muncul di form pesanan
       await client.query(
         `INSERT INTO product_colors (product_id, color_id)
          SELECT $1, id FROM colors WHERE is_active = true
@@ -205,7 +222,6 @@ exports.createProduct = async (req, res, next) => {
         [productId]
       );
 
-      // Tambahkan konfigurasi cetak default jika metode diberikan
       if (defaultMethod) {
         const defaultCode = 'A1';
         const defaultDetails = 'Depan saja (dada kiri/kanan)';
@@ -239,7 +255,6 @@ exports.createProduct = async (req, res, next) => {
       }
     }
 
-    // 2. Simpan / ambil Material ke tabel master `materials`
     let materialRes = await client.query(
       `SELECT id FROM materials WHERE LOWER(name) = LOWER($1) LIMIT 1`,
       [cleanMaterialName]
@@ -270,7 +285,6 @@ exports.createProduct = async (req, res, next) => {
       materialId = insertMat.rows[0].id;
     }
 
-    // 3. Relasikan Jenis Produk <-> Material di tabel `product_materials`
     await client.query(
       `INSERT INTO product_materials (product_id, material_id)
        VALUES ($1, $2)
@@ -332,7 +346,6 @@ exports.updateProduct = async (req, res, next) => {
       ]
     );
 
-    // Sinkronkan relasi material produk
     await client.query(`DELETE FROM product_materials WHERE product_id = $1`, [
       productId,
     ]);
@@ -385,6 +398,58 @@ exports.updateProduct = async (req, res, next) => {
     res.json(updatedCatalog);
   } catch (err) {
     await client.query('ROLLBACK');
+    next(err);
+  } finally {
+    client.release();
+  }
+};
+
+// DELETE /api/catalog/products/:id
+exports.deleteProduct = async (req, res, next) => {
+  const client = await db.connect();
+  try {
+    const productId = Number(req.params.id);
+    if (!Number.isInteger(productId) || productId <= 0) {
+      return res.status(400).json({ message: 'ID produk tidak valid.' });
+    }
+
+    await client.query('BEGIN');
+
+    await client.query(`DELETE FROM product_materials WHERE product_id = $1`, [
+      productId,
+    ]);
+    await client.query(`DELETE FROM product_colors WHERE product_id = $1`, [
+      productId,
+    ]);
+    await client.query(`DELETE FROM product_allowed_colors WHERE product_id = $1`, [
+      productId,
+    ]);
+    await client.query(`DELETE FROM product_print_configs WHERE product_id = $1`, [
+      productId,
+    ]);
+
+    const deleted = await client.query(
+      `DELETE FROM products WHERE id = $1 RETURNING id`,
+      [productId]
+    );
+
+    if (deleted.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'Produk tidak ditemukan.' });
+    }
+
+    await client.query('COMMIT');
+
+    const updatedCatalog = await fetchFullCatalogData(db);
+    res.json(updatedCatalog);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    if (err.code === '23503') {
+      return res.status(400).json({
+        message:
+          'Produk tidak dapat dihapus karena sudah digunakan pada data pesanan atau aturan harga. Silakan ubah statusnya menjadi Nonaktif.',
+      });
+    }
     next(err);
   } finally {
     client.release();
@@ -463,6 +528,8 @@ exports.addPrintConfig = async (req, res, next) => {
 // POST /api/catalog/colors
 exports.saveColor = async (req, res, next) => {
   try {
+    await ensureColorCatalogConstraint();
+
     const { id, name, hexCode, catalogNumber, isActive = true } = req.body;
     const cleanName = String(name || '').trim();
 
@@ -474,10 +541,17 @@ exports.saveColor = async (req, res, next) => {
       hexCode && /^#[0-9A-Fa-f]{6}$/.test(String(hexCode).trim())
         ? String(hexCode).trim().toUpperCase()
         : null;
+
     const validNum =
       catalogNumber !== '' && catalogNumber !== null && catalogNumber !== undefined
         ? Number(catalogNumber)
         : null;
+
+    if (validNum !== null && (!Number.isInteger(validNum) || validNum < 1)) {
+      return res
+        .status(400)
+        .json({ message: 'Nomor katalog warna harus berupa angka bulat positif.' });
+    }
 
     if (id) {
       await db.query(
@@ -507,6 +581,57 @@ exports.saveColor = async (req, res, next) => {
     const updatedCatalog = await fetchFullCatalogData(db);
     res.json(updatedCatalog);
   } catch (err) {
+    if (err.code === '23514' || err.code === '23505') {
+      return res.status(400).json({
+        message: `Gagal menyimpan warna: ${err.detail || err.message}`,
+      });
+    }
     next(err);
+  }
+};
+
+// DELETE /api/catalog/colors/:id
+exports.deleteColor = async (req, res, next) => {
+  const client = await db.connect();
+  try {
+    const colorId = Number(req.params.id);
+    if (!Number.isInteger(colorId) || colorId <= 0) {
+      return res.status(400).json({ message: 'ID warna tidak valid.' });
+    }
+
+    await client.query('BEGIN');
+
+    await client.query(`DELETE FROM product_colors WHERE color_id = $1`, [
+      colorId,
+    ]);
+    await client.query(`DELETE FROM product_allowed_colors WHERE color_id = $1`, [
+      colorId,
+    ]);
+
+    const deleted = await client.query(
+      `DELETE FROM colors WHERE id = $1 RETURNING id`,
+      [colorId]
+    );
+
+    if (deleted.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'Warna tidak ditemukan.' });
+    }
+
+    await client.query('COMMIT');
+
+    const updatedCatalog = await fetchFullCatalogData(db);
+    res.json(updatedCatalog);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    if (err.code === '23503') {
+      return res.status(400).json({
+        message:
+          'Warna tidak dapat dihapus karena sudah digunakan pada riwayat pesanan. Silakan ubah statusnya menjadi Nonaktif.',
+      });
+    }
+    next(err);
+  } finally {
+    client.release();
   }
 };

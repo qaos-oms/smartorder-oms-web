@@ -7,6 +7,7 @@ import {
   Plus,
   Search,
   Eye,
+  Trash2,
   ChevronLeft,
   ChevronRight,
   AlertCircle,
@@ -22,6 +23,7 @@ import {
   getDocumentsApi,
   createDocumentApi,
   downloadDocumentPdfApi,
+  deleteDocumentApi,
 } from "../../../services/documentService";
 import CreateDocumentModal from "../components/createDocumentModal";
 import ActionFeedbackModal from "../../../components/common/ActionFeedbackModal";
@@ -111,6 +113,8 @@ export default function DocumentsPage({ orders = [] }) {
   const [currentPage, setCurrentPage] = useState(1);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [docToDelete, setDocToDelete] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [feedback, setFeedback] = useState({
     isOpen: false,
     variant: "success",
@@ -363,6 +367,49 @@ export default function DocumentsPage({ orders = [] }) {
         message: err.message || "File PDF dokumen belum tersedia.",
         badgeText: "",
       });
+    }
+  };
+
+  const handleConfirmDeleteDocument = async () => {
+    if (!docToDelete || isDeleting) return;
+    const docNumber =
+      docToDelete.document_number ||
+      docToDelete.doc_number ||
+      `DOKUMEN-${docToDelete.id}`;
+
+    try {
+      setIsDeleting(true);
+      await deleteDocumentApi(docToDelete.id);
+
+      try {
+        localStorage.removeItem(`qaos_doc_sign_${docToDelete.id}`);
+      } catch {
+        // Abaikan jika gagal menghapus storage
+      }
+
+      setDocToDelete(null);
+      await fetchDocuments();
+
+      setFeedback({
+        isOpen: true,
+        variant: "success",
+        title: "Dokumen Berhasil Dihapus!",
+        message: `Dokumen "${docNumber}" telah dihapus secara permanen dari riwayat dokumen.`,
+        badgeText: docNumber,
+      });
+    } catch (err) {
+      setDocToDelete(null);
+      setFeedback({
+        isOpen: true,
+        variant: "danger",
+        title: "Gagal Menghapus Dokumen",
+        message:
+          err.message ||
+          "Terjadi kendala saat menghapus dokumen. Silakan coba kembali.",
+        badgeText: "",
+      });
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -634,14 +681,35 @@ export default function DocumentsPage({ orders = [] }) {
                             </span>
                           </td>
                           <td style={{ textAlign: "right" }}>
-                            <button
-                              type="button"
-                              className="btn-doc-view"
-                              onClick={() => handleDownloadPdf(doc)}
-                              title="Unduh PDF Dokumen"
+                            <div
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "flex-end",
+                                gap: "6px",
+                              }}
                             >
-                              <Eye size={15} />
-                            </button>
+                              <button
+                                type="button"
+                                className="btn-doc-view"
+                                onClick={() => handleDownloadPdf(doc)}
+                                title="Unduh PDF Dokumen"
+                                aria-label={`Unduh PDF ${docNum}`}
+                              >
+                                <Eye size={15} />
+                              </button>
+
+                              <button
+                                type="button"
+                                className="btn-doc-view"
+                                onClick={() => setDocToDelete(doc)}
+                                title="Hapus Dokumen"
+                                aria-label={`Hapus Dokumen ${docNum}`}
+                                style={{ color: "#dc2626" }}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -710,6 +778,188 @@ export default function DocumentsPage({ orders = [] }) {
         defaultOrderId={orders[0]?.id || ""}
         onSubmitDocument={handleCreateDocumentSubmit}
       />
+
+      {/* MODAL KONFIRMASI HAPUS DOKUMEN */}
+      {docToDelete && (
+        <div
+          className="doc-modal-backdrop"
+          style={{ zIndex: 1300 }}
+          onClick={() => !isDeleting && setDocToDelete(null)}
+        >
+          <div
+            className="doc-modal-container"
+            style={{ maxWidth: "430px", padding: "22px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                justifyContent: "space-between",
+                gap: "12px",
+                marginBottom: "14px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "12px",
+                }}
+              >
+                <div
+                  style={{
+                    width: "38px",
+                    height: "38px",
+                    borderRadius: "10px",
+                    background: "#fef2f2",
+                    color: "#dc2626",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Trash2 size={18} />
+                </div>
+                <div>
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: "15.5px",
+                      fontWeight: 700,
+                      color: "#0f172a",
+                    }}
+                  >
+                    Hapus Dokumen Ini?
+                  </h3>
+                  <p
+                    style={{
+                      margin: "2px 0 0",
+                      fontSize: "12.5px",
+                      color: "#64748b",
+                    }}
+                  >
+                    Tindakan ini tidak dapat dibatalkan setelah dihapus.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="doc-modal-close"
+                onClick={() => setDocToDelete(null)}
+                disabled={isDeleting}
+                aria-label="Tutup konfirmasi hapus"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                padding: "12px 14px",
+                borderRadius: "10px",
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+                fontSize: "12.5px",
+                color: "#334155",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                }}
+              >
+                <span style={{ color: "#64748b" }}>Nomor Dokumen</span>
+                <strong style={{ color: "#0f172a" }}>
+                  {docToDelete.document_number || docToDelete.doc_number || "-"}
+                </strong>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                }}
+              >
+                <span style={{ color: "#64748b" }}>Jenis Dokumen</span>
+                <strong>
+                  {formatDocTypeLabel(
+                    docToDelete.type || docToDelete.doc_type || ""
+                  )}
+                </strong>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                }}
+              >
+                <span style={{ color: "#64748b" }}>Pesanan / Pelanggan</span>
+                <strong style={{ textAlign: "right" }}>
+                  {docToDelete.order_code ||
+                    docToDelete.orderCode ||
+                    docToDelete.order_id ||
+                    "-"}{" "}
+                  •{" "}
+                  {docToDelete.customer_name ||
+                    docToDelete.customer_institution ||
+                    docToDelete.customer ||
+                    "-"}
+                </strong>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: "8px",
+                marginTop: "18px",
+              }}
+            >
+              <button
+                type="button"
+                className="btn-doc-cancel"
+                onClick={() => setDocToDelete(null)}
+                disabled={isDeleting}
+              >
+                Batal
+              </button>
+
+              <button
+                type="button"
+                onClick={handleConfirmDeleteDocument}
+                disabled={isDeleting}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "9px 16px",
+                  borderRadius: "10px",
+                  border: "none",
+                  background: "#dc2626",
+                  color: "#ffffff",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: isDeleting ? "not-allowed" : "pointer",
+                  opacity: isDeleting ? 0.7 : 1,
+                }}
+              >
+                <Trash2 size={14} />
+                {isDeleting ? "Menghapus..." : "Ya, Hapus Dokumen"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL FEEDBACK BERHASIL / GAGAL */}
       <ActionFeedbackModal

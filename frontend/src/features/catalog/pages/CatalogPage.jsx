@@ -16,6 +16,8 @@ import {
   Sparkles,
   AlertCircle,
   RefreshCw,
+  Trash2,
+  AlertTriangle,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import PageTransition from "../../../components/common/PageTransition";
@@ -95,6 +97,9 @@ export default function CatalogPage() {
   const [isColorModalOpen, setIsColorModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState(null);
+
+  // Modal Konfirmasi Hapus Kustom (Produk / Warna)
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   // Form Modal Tambah Produk
   const [newProductType, setNewProductType] = useState("");
@@ -252,8 +257,8 @@ export default function CatalogPage() {
     try {
       setSaving(true);
       const updated = await catalogApi.createProduct({
-        productType: newProductType,
-        materialName: newMaterialName,
+        productType: newProductType.trim(),
+        materialName: newMaterialName.trim(),
         description: newDescription,
         startingPrice: newStartingPrice,
         estimatedLeadDays: newLeadDays,
@@ -271,8 +276,8 @@ export default function CatalogPage() {
       setFeedback({
         type: "success",
         title: "Katalog Produk Diperbarui",
-        message: `Jenis produk "${newProductType}"${
-          newMaterialName ? ` dengan material "${newMaterialName}"` : ""
+        message: `Jenis produk "${newProductType.trim()}"${
+          newMaterialName.trim() ? ` dengan material "${newMaterialName.trim()}"` : ""
         } berhasil disimpan ke database dan siap dipilih pada formulir pesanan.`,
       });
     } catch (err) {
@@ -357,6 +362,54 @@ export default function CatalogPage() {
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const { type, item: targetItem } = deleteTarget;
+
+    try {
+      setSaving(true);
+      if (type === "product") {
+        const updated = await catalogApi.deleteProduct(targetItem.id);
+        setCatalog({
+          products: updated.products || [],
+          materials: updated.materials || [],
+          colors: updated.colors || [],
+          printConfigs: updated.printConfigs || [],
+        });
+        setManagedProduct(null);
+        setDeleteTarget(null);
+        setFeedback({
+          type: "success",
+          title: "Produk Berhasil Dihapus",
+          message: `Jenis produk "${targetItem.name}" telah dihapus permanen dari katalog.`,
+        });
+      } else if (type === "color") {
+        const updated = await catalogApi.deleteColor(targetItem.id);
+        setCatalog({
+          products: updated.products || [],
+          materials: updated.materials || [],
+          colors: updated.colors || [],
+          printConfigs: updated.printConfigs || [],
+        });
+        setDeleteTarget(null);
+        setFeedback({
+          type: "success",
+          title: "Warna Berhasil Dihapus",
+          message: `Referensi warna "${targetItem.name}" telah dihapus permanen dari katalog.`,
+        });
+      }
+    } catch (err) {
+      setDeleteTarget(null);
+      setFeedback({
+        type: "error",
+        title: type === "product" ? "Gagal Menghapus Produk" : "Gagal Menghapus Warna",
+        message: err.message,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleAddPrintConfig = async () => {
     if (!managedProduct || !newCfgCode.trim() || !newCfgDetails.trim()) return;
     try {
@@ -412,6 +465,11 @@ export default function CatalogPage() {
       });
       setColorNameInput("");
       setColorNumberInput("");
+      setFeedback({
+        type: "success",
+        title: "Warna Ditambahkan",
+        message: `Warna "${colorNameInput.trim()}" berhasil disimpan ke referensi katalog.`,
+      });
     } catch (err) {
       setFeedback({
         type: "error",
@@ -446,6 +504,18 @@ export default function CatalogPage() {
       });
     }
   };
+
+  const hasCustomProductOption =
+    newProductType.trim() !== "" &&
+    !catalog.products.some(
+      (p) => p.name.toLowerCase() === newProductType.trim().toLowerCase()
+    );
+
+  const hasCustomMaterialOption =
+    newMaterialName.trim() !== "" &&
+    !catalog.materials.some(
+      (m) => m.name.toLowerCase() === newMaterialName.trim().toLowerCase()
+    );
 
   return (
     <PageTransition className="catalog-page">
@@ -814,6 +884,11 @@ export default function CatalogPage() {
                         required
                       >
                         <option value="">Pilih jenis produk</option>
+                        {hasCustomProductOption && (
+                          <option value={newProductType.trim()}>
+                            {newProductType.trim()} (Baru)
+                          </option>
+                        )}
                         {catalog.products.map((p) => (
                           <option key={p.id} value={p.name}>
                             {p.name}
@@ -835,11 +910,11 @@ export default function CatalogPage() {
                           type="button"
                           className="btn-cat-inline"
                           onClick={() => {
+                            setNewProductType((prev) => prev.trim());
                             setIsCustomProductType(false);
-                            setNewProductType("");
                           }}
                         >
-                          Daftar
+                          Pakai
                         </button>
                       </div>
                     )}
@@ -868,6 +943,11 @@ export default function CatalogPage() {
                         required
                       >
                         <option value="">Pilih material / bahan</option>
+                        {hasCustomMaterialOption && (
+                          <option value={newMaterialName.trim()}>
+                            {newMaterialName.trim()} (Baru)
+                          </option>
+                        )}
                         {catalog.materials.map((m) => (
                           <option key={m.id} value={m.name}>
                             {m.name}
@@ -889,11 +969,11 @@ export default function CatalogPage() {
                           type="button"
                           className="btn-cat-inline"
                           onClick={() => {
+                            setNewMaterialName((prev) => prev.trim());
                             setIsCustomMaterialName(false);
-                            setNewMaterialName("");
                           }}
                         >
-                          Daftar
+                          Pakai
                         </button>
                       </div>
                     )}
@@ -1120,7 +1200,7 @@ export default function CatalogPage() {
                             setMaterialInputToAdd("");
                           }}
                         >
-                          Daftar
+                          Batal
                         </button>
                       </>
                     )}
@@ -1182,22 +1262,47 @@ export default function CatalogPage() {
                   </div>
                 </div>
 
-                <div className="cat-modal-footer">
+                <div
+                  className="cat-modal-footer"
+                  style={{ justifyContent: "space-between" }}
+                >
                   <button
                     type="button"
                     className="btn-cat-secondary"
-                    onClick={() => setManagedProduct(null)}
-                  >
-                    Tutup
-                  </button>
-                  <button
-                    type="submit"
-                    className="btn-cat-submit"
+                    style={{
+                      color: "#dc2626",
+                      borderColor: "#fecaca",
+                      backgroundColor: "#fef2f2",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                    }}
+                    onClick={() =>
+                      setDeleteTarget({ type: "product", item: managedProduct })
+                    }
                     disabled={saving}
                   >
-                    <Check size={15} />
-                    {saving ? "Menyimpan..." : "Simpan Perubahan Produk"}
+                    <Trash2 size={14} />
+                    Hapus Produk
                   </button>
+
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <button
+                      type="button"
+                      className="btn-cat-secondary"
+                      onClick={() => setManagedProduct(null)}
+                    >
+                      Tutup
+                    </button>
+                    <button
+                      type="submit"
+                      className="btn-cat-submit"
+                      disabled={saving}
+                    >
+                      <Check size={15} />
+                      {saving ? "Menyimpan..." : "Simpan Perubahan Produk"}
+                    </button>
+                  </div>
                 </div>
               </form>
             </motion.div>
@@ -1297,13 +1402,40 @@ export default function CatalogPage() {
                         </strong>
                         <small>{c.hex_code || "Kustom"}</small>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleColorActive(c)}
-                        className="cat-color-toggle"
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "6px",
+                        }}
                       >
-                        {c.is_active ? "Aktif" : "Nonaktif"}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleColorActive(c)}
+                          className="cat-color-toggle"
+                        >
+                          {c.is_active ? "Aktif" : "Nonaktif"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({ type: "color", item: c })
+                          }
+                          className="cat-color-toggle"
+                          title={`Hapus warna ${c.name}`}
+                          style={{
+                            color: "#dc2626",
+                            borderColor: "#fecaca",
+                            backgroundColor: "#fef2f2",
+                            padding: "4px 6px",
+                            display: "inline-flex",
+                            alignItems: "center",
+                          }}
+                          disabled={saving}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1315,6 +1447,119 @@ export default function CatalogPage() {
                     onClick={() => setIsColorModalOpen(false)}
                   >
                     Selesai
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL KONFIRMASI HAPUS (UI KUSTOM) */}
+      <AnimatePresence>
+        {deleteTarget && (
+          <motion.div
+            className="cat-modal-backdrop"
+            style={{ zIndex: 1200 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => !saving && setDeleteTarget(null)}
+          >
+            <motion.div
+              className="cat-modal-box"
+              style={{ maxWidth: "420px" }}
+              initial={{ opacity: 0, y: 16, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.95 }}
+              transition={{ type: "spring", stiffness: 380, damping: 28 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="cat-modal-header">
+                <div className="cat-modal-title">
+                  <div
+                    className="cat-modal-icon"
+                    style={{
+                      backgroundColor: "#fef2f2",
+                      color: "#dc2626",
+                    }}
+                  >
+                    <AlertTriangle size={18} />
+                  </div>
+                  <div>
+                    <h2>
+                      {deleteTarget.type === "product"
+                        ? "Hapus Jenis Produk?"
+                        : "Hapus Referensi Warna?"}
+                    </h2>
+                    <p>Tindakan ini tidak dapat dibatalkan.</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="cat-modal-close"
+                  onClick={() => setDeleteTarget(null)}
+                  disabled={saving}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="cat-modal-body">
+                <p
+                  style={{
+                    fontSize: "13.5px",
+                    lineHeight: 1.55,
+                    color: "#334155",
+                    margin: 0,
+                  }}
+                >
+                  {deleteTarget.type === "product" ? (
+                    <>
+                      Anda yakin ingin menghapus produk{" "}
+                      <strong>&ldquo;{deleteTarget.item.name}&rdquo;</strong> beserta
+                      relasi material dan konfigurasi cetaknya dari katalog?
+                    </>
+                  ) : (
+                    <>
+                      Anda yakin ingin menghapus warna{" "}
+                      <strong>
+                        &ldquo;
+                        {deleteTarget.item.catalog_number
+                          ? `#${deleteTarget.item.catalog_number} `
+                          : ""}
+                        {deleteTarget.item.name}
+                        &rdquo;
+                      </strong>{" "}
+                      dari daftar referensi warna katalog?
+                    </>
+                  )}
+                </p>
+
+                <div
+                  className="cat-modal-footer"
+                  style={{ marginTop: "18px", paddingTop: "14px" }}
+                >
+                  <button
+                    type="button"
+                    className="btn-cat-secondary"
+                    onClick={() => setDeleteTarget(null)}
+                    disabled={saving}
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-cat-submit"
+                    style={{
+                      backgroundColor: "#dc2626",
+                      borderColor: "#dc2626",
+                    }}
+                    onClick={handleConfirmDelete}
+                    disabled={saving}
+                  >
+                    <Trash2 size={14} />
+                    {saving ? "Menghapus..." : "Ya, Hapus Permanen"}
                   </button>
                 </div>
               </div>

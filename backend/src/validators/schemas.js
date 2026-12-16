@@ -42,20 +42,69 @@ const createDocumentSchema = Joi.object({
 });
 
 // 4. CATALOG SCHEMAS (Sesuai payload CatalogPage)
-const productSchema = Joi.object({
-  name: Joi.string().trim().min(2).required(),
-  category: Joi.string().trim().allow("", null).optional(),
+const createProductSchema = Joi.object({
+  productType: Joi.string().trim().min(1).required().messages({
+    "string.empty": "Jenis produk wajib diisi",
+    "any.required": "Jenis produk wajib diisi",
+  }),
+  materialName: Joi.string().trim().min(1).required().messages({
+    "string.empty": "Material / bahan wajib diisi",
+    "any.required": "Material / bahan wajib diisi",
+  }),
+  description: Joi.string().trim().allow("", null).optional(),
+  startingPrice: Joi.alternatives()
+    .try(Joi.number().min(0), Joi.string().allow("", null))
+    .optional(),
+  estimatedLeadDays: Joi.alternatives()
+    .try(Joi.number().integer().min(1), Joi.string().allow("", null))
+    .optional(),
+  grosirMinQty: Joi.alternatives()
+    .try(Joi.number().integer().min(1), Joi.string().allow("", null))
+    .optional(),
+  defaultMethod: Joi.string().trim().allow("", null).optional(),
+});
+
+const updateProductSchema = Joi.object({
+  name: Joi.string().trim().min(1).required().messages({
+    "string.empty": "Nama jenis produk wajib diisi",
+    "any.required": "Nama jenis produk wajib diisi",
+  }),
+  description: Joi.string().trim().allow("", null).optional(),
+  startingPrice: Joi.alternatives()
+    .try(Joi.number().min(0), Joi.string().allow("", null))
+    .optional(),
+  estimatedLeadDays: Joi.alternatives()
+    .try(Joi.number().integer().min(1), Joi.string().allow("", null))
+    .optional(),
+  isActive: Joi.boolean().optional(),
+  materials: Joi.array().items(Joi.string().trim()).optional(),
 });
 
 const printConfigSchema = Joi.object({
-  print_type: Joi.string().trim().required(),
-  position: Joi.string().trim().allow("", null).optional(),
-  extra_price: Joi.number().min(0).optional(),
+  code: Joi.string().trim().min(1).required().messages({
+    "string.empty": "Kode posisi wajib diisi",
+    "any.required": "Kode posisi wajib diisi",
+  }),
+  customMethod: Joi.string().trim().allow("", null).optional(),
+  printDetails: Joi.string().trim().min(1).required().messages({
+    "string.empty": "Keterangan area cetak wajib diisi",
+    "any.required": "Keterangan area cetak wajib diisi",
+  }),
+  isCustomPrice: Joi.boolean().optional(),
 });
 
 const colorSchema = Joi.object({
-  name: Joi.string().trim().min(1).required(),
+  id: Joi.number().integer().positive().optional(),
+  name: Joi.string().trim().min(1).required().messages({
+    "string.empty": "Nama warna wajib diisi",
+    "any.required": "Nama warna wajib diisi",
+  }),
+  hexCode: Joi.string().trim().allow("", null).optional(),
   hex_code: Joi.string().trim().allow("", null).optional(),
+  catalogNumber: Joi.alternatives()
+    .try(Joi.number().integer().min(1), Joi.string().allow("", null))
+    .optional(),
+  isActive: Joi.boolean().optional(),
 });
 
 module.exports = {
@@ -64,7 +113,8 @@ module.exports = {
   updateOrderSchema,
   updateOrderStatusSchema,
   createDocumentSchema,
-  productSchema,
+  createProductSchema,
+  updateProductSchema,
   printConfigSchema,
   colorSchema,
 };
