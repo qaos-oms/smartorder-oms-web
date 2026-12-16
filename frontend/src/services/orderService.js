@@ -51,9 +51,14 @@ export const orderApi = {
       body: JSON.stringify(payload),
     }),
 
-  updateStatus: (id, status, notes = "") =>
+updateStatus: (id, status, notes = "") =>
     request(`/orders/${encodeURIComponent(id)}/status`, {
       method: "PATCH",
       body: JSON.stringify({ status, notes }),
+    }),
+
+  delete: (id) =>
+    request(`/orders/${encodeURIComponent(id)}`, {
+      method: "DELETE",
     }),
 };

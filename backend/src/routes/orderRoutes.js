@@ -15,6 +15,7 @@ const {
   predictOrderDuration,
   updateOrderStatus,
   updateOrderDetails,
+  deleteOrder,
 } = require("../controllers/orderController");
 
 router.post("/", validate(createOrderSchema), createOrder);
@@ -25,5 +26,6 @@ router.post("/:id/prediction", predictOrderDuration);
 router.get("/:id", getOrderById);
 router.patch("/:id/status", validate(updateOrderStatusSchema), updateOrderStatus);
 router.put("/:id", validate(updateOrderSchema), updateOrderDetails);
+router.delete("/:id", deleteOrder);
 
 module.exports = router;

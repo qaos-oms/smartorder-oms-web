@@ -118,6 +118,16 @@ function OrdersWorkspace() {
     );
   }, []);
 
+  const handleDeleteOrder = useCallback((deletedOrderId) => {
+    setOrders((prev) =>
+      prev.filter(
+        (item) =>
+          String(item.id) !== String(deletedOrderId) &&
+          String(item.dbId) !== String(deletedOrderId)
+      )
+    );
+  }, []);
+
   const handleOrderCreated = (createdOrder) => {
     setCreateOrderOpen(false);
     setSelectedOrder(createdOrder);
@@ -142,6 +152,7 @@ function OrdersWorkspace() {
             fetchOrders();
           }}
           onUpdateOrder={handleUpdateOrder}
+          onDeleteOrder={handleDeleteOrder}
         />
       );
     }
@@ -172,6 +183,7 @@ function OrdersWorkspace() {
         error={ordersError}
         onRetry={fetchOrders}
         onSelectOrder={handleSelectOrder}
+        onDeleteOrder={handleDeleteOrder}
         onCreateOrder={() => setCreateOrderOpen(true)}
       />
     );
