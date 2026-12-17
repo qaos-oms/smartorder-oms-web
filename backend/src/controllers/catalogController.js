@@ -434,7 +434,6 @@ exports.updateProduct = async (req, res, next) => {
       materials = [],
       availableSizes,
       priceRules,
-      sleeveTypes,
     } = req.body;
 
     const cleanName = String(name || '').trim();
@@ -585,14 +584,6 @@ exports.updateProduct = async (req, res, next) => {
             }
           }
         }
-      }
-    } else if (Array.isArray(sleeveTypes)) {
-      await client.query(
-        `DELETE FROM product_available_sizes WHERE product_id = $1`,
-        [productId]
-      );
-      if (savedMaterialIds.length > 0) {
-        await syncProductSleeves(client, productId, savedMaterialIds, sleeveTypes);
       }
     }
 

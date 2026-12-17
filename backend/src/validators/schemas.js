@@ -33,12 +33,43 @@ const updateOrderStatusSchema = Joi.object({
   }),
 });
 
+const createPaymentSchema = Joi.object({
+  payment_stage: Joi.string().valid("DP", "FINAL", "FULL").required(),
+  amount: Joi.number().positive().required(),
+  payment_method: Joi.string().trim().min(1).max(60).required(),
+  paid_at: Joi.date().iso().required(),
+});
+
+const rejectPaymentSchema = Joi.object({
+  reason: Joi.string().trim().min(3).max(500).required(),
+});
+
 // 3. DOCUMENT SCHEMAS (Sesuai payload createDocumentModal)
 const createDocumentSchema = Joi.object({
-  order_id: Joi.alternatives().try(Joi.number(), Joi.string()).required(),
-  type: Joi.string().trim().required(),
-  dp_percentage: Joi.number().min(0).max(100).allow(null).optional(),
+  order_id: Joi.alternatives()
+    .try(Joi.number().integer().positive(), Joi.string().trim().min(1))
+    .required(),
+  document_number: Joi.string().trim().max(50).allow("", null).optional(),
+  order_code: Joi.string().trim().min(1).max(50).required(),
+  customer_name: Joi.string().trim().min(1).max(150).required(),
+  contact_person: Joi.string().trim().max(100).allow("", null).optional(),
+  phone: Joi.string().trim().max(30).allow("", null).optional(),
+  address: Joi.string().allow("", null).optional(),
+  product_name: Joi.string().trim().min(1).max(150).required(),
+  product_description: Joi.string().allow("", null).optional(),
+  quantity: Joi.number().integer().positive().optional(),
+  unit_price: Joi.number().min(0).optional(),
+  subtotal: Joi.number().min(0).optional(),
+  discount: Joi.number().min(0).optional(),
+  total_order: Joi.number().min(0).required(),
+  dp_paid: Joi.number().min(0).optional(),
+  total_paid: Joi.number().min(0).optional(),
+  type: Joi.string().valid("quotation", "invoice_dp", "invoice_pelunasan", "surat_jalan").required(),
+  issue_date: Joi.string().isoDate().required(),
+  due_date: Joi.string().isoDate().allow("", null).optional(),
   notes: Joi.string().trim().allow("", null).optional(),
+  include_signature: Joi.boolean().optional(),
+  include_stamp: Joi.boolean().optional(),
 });
 
 // 4. CATALOG SCHEMAS (Sesuai payload CatalogPage)
@@ -125,6 +156,8 @@ module.exports = {
   createOrderSchema,
   updateOrderSchema,
   updateOrderStatusSchema,
+  createPaymentSchema,
+  rejectPaymentSchema,
   createDocumentSchema,
   createProductSchema,
   updateProductSchema,

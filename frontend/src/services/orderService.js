@@ -61,6 +61,18 @@ updateStatus: (id, status, notes = "") =>
       body: JSON.stringify({ status, notes }),
     }),
 
+  recordPayment: (id, payload) =>
+    request(`/orders/${encodeURIComponent(id)}/payments`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  rejectPayment: (id, paymentId, reason) =>
+    request(`/orders/${encodeURIComponent(id)}/payments/${encodeURIComponent(paymentId)}/reject`, {
+      method: "PATCH",
+      body: JSON.stringify({ reason }),
+    }),
+
   delete: (id) =>
     request(`/orders/${encodeURIComponent(id)}`, {
       method: "DELETE",
