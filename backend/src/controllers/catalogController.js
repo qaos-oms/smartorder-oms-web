@@ -23,12 +23,22 @@ async function ensureColorCatalogConstraint() {
   if (colorConstraintChecked) return;
   try {
     await db.query(`
-      ALTER TABLE colors
-      DROP CONSTRAINT IF EXISTS ck_product_colors_catalog_number;
+      DO $$
+      DECLARE r RECORD;
+      BEGIN
+        FOR r IN
+          SELECT conname
+          FROM pg_constraint
+          WHERE conrelid = 'colors'::regclass
+            AND contype = 'c'
+        LOOP
+          EXECUTE 'ALTER TABLE colors DROP CONSTRAINT ' || quote_ident(r.conname);
+        END LOOP;
+      END $$;
     `);
     await db.query(`
       ALTER TABLE colors
-      ADD CONSTRAINT ck_product_colors_catalog_number
+      ADD CONSTRAINT colors_catalog_number_check
       CHECK (catalog_number IS NULL OR (catalog_number >= 1 AND catalog_number <= 999));
     `);
     colorConstraintChecked = true;
@@ -38,47 +48,62 @@ async function ensureColorCatalogConstraint() {
 }
 
 async function fetchFullCatalogData(client = db) {
-  const [productsRes, materialsRes, prodMaterialsRes, colorsRes, printConfigsRes,
-    sizeRows, sleeveRows, availableSizesRes, priceRulesRes] =
-    await Promise.all([
-      client.query(`
-        SELECT id, code, name, description, starting_price,
-               estimated_lead_days, min_grosir_qty, is_active
-        FROM products
-        ORDER BY id ASC
-      `),
-      client.query(`
-        SELECT id, code, name, is_active
-        FROM materials
-        WHERE is_active = true
-        ORDER BY name ASC
-      `),
-      client.query(`
-        SELECT pm.product_id, m.id, m.code, m.name
-        FROM product_materials pm
-        JOIN materials m ON m.id = pm.material_id
-        WHERE m.is_active = true
-        ORDER BY m.name ASC
-      `),
-      client.query(`
-        SELECT id, catalog_number, name, hex_code, is_active
-        FROM colors
-        ORDER BY COALESCE(catalog_number, 999) ASC, id ASC
-      `),
-      client.query(`
-        SELECT ppc.id, ppc.product_id, p.name AS product_name,
-               ppc.code, ppc.custom_method, ppc.name, ppc.print_details,
-               ppc.is_custom_price, ppc.is_active, ppc.print_config_id
-        FROM product_print_configs ppc
-        JOIN products p ON p.id = ppc.product_id
-        WHERE ppc.is_active = true
-        ORDER BY ppc.product_id ASC, ppc.id ASC
-      `),
-      client.query(`SELECT id, code, sort_order FROM sizes ORDER BY sort_order, code`),
-      client.query(`SELECT id, name FROM sleeve_types WHERE is_active = true ORDER BY name`),
-      client.query(`SELECT product_id, material_id, sleeve_type_id, size_id FROM product_available_sizes`),
-      client.query(`SELECT product_id, material_id, sleeve_type_id, size_id, price_tier, selling_price FROM product_price_rules`),
-    ]);
+  const [
+    productsRes,
+    materialsRes,
+    prodMaterialsRes,
+    prodSleevesRes,
+    colorsRes,
+    printConfigsRes,
+    sizeRows,
+    sleeveRows,
+    availableSizesRes,
+    priceRulesRes,
+  ] = await Promise.all([
+    client.query(`
+      SELECT id, code, name, description, starting_price,
+             estimated_lead_days, min_grosir_qty, is_active
+      FROM products
+      ORDER BY id ASC
+    `),
+    client.query(`
+      SELECT id, code, name, is_active
+      FROM materials
+      WHERE is_active = true
+      ORDER BY name ASC
+    `),
+    client.query(`
+      SELECT pm.product_id, m.id, m.code, m.name
+      FROM product_materials pm
+      JOIN materials m ON m.id = pm.material_id
+      WHERE m.is_active = true
+      ORDER BY m.name ASC
+    `),
+    client.query(`
+      SELECT DISTINCT pas.product_id, st.name AS sleeve_name
+      FROM product_available_sizes pas
+      JOIN sleeve_types st ON st.id = pas.sleeve_type_id
+      ORDER BY pas.product_id ASC, st.name ASC
+    `),
+    client.query(`
+      SELECT id, catalog_number, name, hex_code, is_active
+      FROM colors
+      ORDER BY COALESCE(catalog_number, 999) ASC, id ASC
+    `),
+    client.query(`
+      SELECT ppc.id, ppc.product_id, p.name AS product_name,
+             ppc.code, ppc.custom_method, ppc.name, ppc.print_details,
+             ppc.is_custom_price, ppc.is_active, ppc.print_config_id
+      FROM product_print_configs ppc
+      JOIN products p ON p.id = ppc.product_id
+      WHERE ppc.is_active = true
+      ORDER BY ppc.product_id ASC, ppc.id ASC
+    `),
+    client.query(`SELECT id, code, sort_order FROM sizes ORDER BY sort_order, code`),
+    client.query(`SELECT id, name FROM sleeve_types WHERE is_active = true ORDER BY name`),
+    client.query(`SELECT product_id, material_id, sleeve_type_id, size_id FROM product_available_sizes`),
+    client.query(`SELECT product_id, material_id, sleeve_type_id, size_id, price_tier, selling_price FROM product_price_rules`),
+  ]);
 
   const materialsByProduct = new Map();
   for (const row of prodMaterialsRes.rows) {
@@ -90,6 +115,14 @@ async function fetchFullCatalogData(client = db) {
       code: row.code,
       name: row.name,
     });
+  }
+
+  const sleevesByProduct = new Map();
+  for (const row of prodSleevesRes.rows) {
+    if (!sleevesByProduct.has(row.product_id)) {
+      sleevesByProduct.set(row.product_id, []);
+    }
+    sleevesByProduct.get(row.product_id).push(row.sleeve_name);
   }
 
   const configsByProduct = new Map();
@@ -112,6 +145,7 @@ async function fetchFullCatalogData(client = db) {
     ...p,
     starting_price: p.starting_price !== null ? Number(p.starting_price) : null,
     materials: materialsByProduct.get(p.id) || [],
+    sleeveTypes: sleevesByProduct.get(p.id) || [],
     printConfigs: configsByProduct.get(p.id) || [],
     methods: Array.from(methodsByProduct.get(p.id) || []),
   }));
@@ -126,6 +160,62 @@ async function fetchFullCatalogData(client = db) {
     availableSizes: availableSizesRes.rows,
     priceRules: priceRulesRes.rows,
   };
+}
+
+async function syncProductSleeves(client, productId, materialIds, sleeveTypes = []) {
+  const cleanSleeves = Array.isArray(sleeveTypes)
+    ? sleeveTypes.map((s) => String(s || '').trim()).filter(Boolean)
+    : [];
+
+  const targetSleeves = cleanSleeves.length > 0 ? cleanSleeves : ['None'];
+  const sleeveIds = [];
+
+  for (const sleeveName of targetSleeves) {
+    const existingSleeve = await client.query(
+      `SELECT id FROM sleeve_types WHERE LOWER(name) = LOWER($1) LIMIT 1`,
+      [sleeveName]
+    );
+    if (existingSleeve.rows.length > 0) {
+      sleeveIds.push(existingSleeve.rows[0].id);
+    } else {
+      const insertedSleeve = await client.query(
+        `INSERT INTO sleeve_types (name) VALUES ($1) RETURNING id`,
+        [sleeveName]
+      );
+      sleeveIds.push(insertedSleeve.rows[0].id);
+    }
+  }
+
+  const defaultSizeCodes =
+    targetSleeves.length === 1 && targetSleeves[0] === 'None'
+      ? ['All Size']
+      : ['S', 'M', 'L', 'XL', '2XL', '3XL'];
+
+  const sizeIds = [];
+  for (let idx = 0; idx < defaultSizeCodes.length; idx++) {
+    const code = defaultSizeCodes[idx];
+    const szRes = await client.query(
+      `INSERT INTO sizes (code, sort_order)
+       VALUES ($1, $2)
+       ON CONFLICT (code) DO UPDATE SET code = EXCLUDED.code
+       RETURNING id`,
+      [code, idx + 1]
+    );
+    sizeIds.push(szRes.rows[0].id);
+  }
+
+  for (const matId of materialIds) {
+    for (const sleeveId of sleeveIds) {
+      for (const sizeId of sizeIds) {
+        await client.query(
+          `INSERT INTO product_available_sizes (product_id, material_id, sleeve_type_id, size_id)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT DO NOTHING`,
+          [productId, matId, sleeveId, sizeId]
+        );
+      }
+    }
+  }
 }
 
 // GET /api/catalog
@@ -145,6 +235,8 @@ exports.createProduct = async (req, res, next) => {
     const {
       productType,
       materialName,
+      materials = [],
+      sleeveTypes = [],
       description,
       startingPrice,
       estimatedLeadDays,
@@ -153,13 +245,21 @@ exports.createProduct = async (req, res, next) => {
     } = req.body;
 
     const cleanProductName = String(productType || '').trim();
-    const cleanMaterialName = String(materialName || '').trim();
+    const rawMaterialsList =
+      Array.isArray(materials) && materials.length > 0
+        ? materials
+        : materialName
+        ? [materialName]
+        : [];
+    const cleanMaterials = Array.from(
+      new Set(rawMaterialsList.map((m) => String(m || '').trim()).filter(Boolean))
+    );
 
     if (!cleanProductName) {
       return res.status(400).json({ message: 'Jenis produk wajib diisi.' });
     }
-    if (!cleanMaterialName) {
-      return res.status(400).json({ message: 'Material / bahan wajib diisi.' });
+    if (cleanMaterials.length === 0) {
+      return res.status(400).json({ message: 'Minimal satu material / bahan wajib diisi.' });
     }
 
     await client.query('BEGIN');
@@ -264,42 +364,49 @@ exports.createProduct = async (req, res, next) => {
       }
     }
 
-    let materialRes = await client.query(
-      `SELECT id FROM materials WHERE LOWER(name) = LOWER($1) LIMIT 1`,
-      [cleanMaterialName]
-    );
-
-    let materialId;
-    if (materialRes.rows.length > 0) {
-      materialId = materialRes.rows[0].id;
-      await client.query(`UPDATE materials SET is_active = true WHERE id = $1`, [
-        materialId,
-      ]);
-    } else {
-      let matCode = makeMaterialCode(cleanMaterialName);
-      const matCodeExists = await client.query(
-        `SELECT 1 FROM materials WHERE code = $1`,
-        [matCode]
+    const savedMaterialIds = [];
+    for (const matName of cleanMaterials) {
+      let materialRes = await client.query(
+        `SELECT id FROM materials WHERE LOWER(name) = LOWER($1) LIMIT 1`,
+        [matName]
       );
-      if (matCodeExists.rows.length > 0) {
-        matCode = `${matCode.slice(0, 42)}_${String(Date.now()).slice(-6)}`;
+
+      let materialId;
+      if (materialRes.rows.length > 0) {
+        materialId = materialRes.rows[0].id;
+        await client.query(`UPDATE materials SET is_active = true WHERE id = $1`, [
+          materialId,
+        ]);
+      } else {
+        let matCode = makeMaterialCode(matName);
+        const matCodeExists = await client.query(
+          `SELECT 1 FROM materials WHERE code = $1`,
+          [matCode]
+        );
+        if (matCodeExists.rows.length > 0) {
+          matCode = `${matCode.slice(0, 42)}_${String(Date.now()).slice(-6)}`;
+        }
+
+        const insertMat = await client.query(
+          `INSERT INTO materials (code, name, is_active)
+           VALUES ($1, $2, true)
+           RETURNING id`,
+          [matCode, matName]
+        );
+        materialId = insertMat.rows[0].id;
       }
 
-      const insertMat = await client.query(
-        `INSERT INTO materials (code, name, is_active)
-         VALUES ($1, $2, true)
-         RETURNING id`,
-        [matCode, cleanMaterialName]
+      savedMaterialIds.push(materialId);
+
+      await client.query(
+        `INSERT INTO product_materials (product_id, material_id)
+         VALUES ($1, $2)
+         ON CONFLICT (product_id, material_id) DO NOTHING`,
+        [productId, materialId]
       );
-      materialId = insertMat.rows[0].id;
     }
 
-    await client.query(
-      `INSERT INTO product_materials (product_id, material_id)
-       VALUES ($1, $2)
-       ON CONFLICT (product_id, material_id) DO NOTHING`,
-      [productId, materialId]
-    );
+    await syncProductSleeves(client, productId, savedMaterialIds, sleeveTypes);
 
     await client.query('COMMIT');
 
@@ -327,6 +434,7 @@ exports.updateProduct = async (req, res, next) => {
       materials = [],
       availableSizes,
       priceRules,
+      sleeveTypes,
     } = req.body;
 
     const cleanName = String(name || '').trim();
@@ -367,6 +475,7 @@ exports.updateProduct = async (req, res, next) => {
       productId,
     ]);
 
+    const savedMaterialIds = [];
     for (const rawMat of materials) {
       const matName = String(rawMat || '').trim();
       if (!matName) continue;
@@ -400,6 +509,8 @@ exports.updateProduct = async (req, res, next) => {
         );
         matId = inserted.rows[0].id;
       }
+
+      savedMaterialIds.push(matId);
 
       await client.query(
         `INSERT INTO product_materials (product_id, material_id)
@@ -461,19 +572,27 @@ exports.updateProduct = async (req, res, next) => {
             throw new Error('Setiap harga harus terhubung ke konfigurasi cetak atau bordir.');
           }
           const configRows = config ? [config] : [{ id: null, print_config_id: null }];
-          for (const config of configRows) {
+          for (const cfg of configRows) {
             for (const [tier, amount] of [['SATUAN', row.unitPrice], ['GROSIR', row.wholesalePrice]]) {
               await client.query(
                 `INSERT INTO product_price_rules (
                    product_id, legacy_print_config_id, material_code, sleeve_type, size_code,
                    price_tier, selling_price, material_id, sleeve_type_id, size_id, print_config_id
                  ) VALUES ($1, $2, $3, 'NA', $4, $5, $6, $7, $8, $9, $10)`,
-                [productId, config.id, material.rows[0].name, size.code, tier, amount,
-                  materialId, row.sleeveTypeId, row.sizeId, config.print_config_id]
+                [productId, cfg.id, material.rows[0].name, size.code, tier, amount,
+                  materialId, row.sleeveTypeId, row.sizeId, cfg.print_config_id]
               );
             }
           }
         }
+      }
+    } else if (Array.isArray(sleeveTypes)) {
+      await client.query(
+        `DELETE FROM product_available_sizes WHERE product_id = $1`,
+        [productId]
+      );
+      if (savedMaterialIds.length > 0) {
+        await syncProductSleeves(client, productId, savedMaterialIds, sleeveTypes);
       }
     }
 
@@ -510,6 +629,9 @@ exports.deleteProduct = async (req, res, next) => {
       productId,
     ]);
     await client.query(`DELETE FROM product_print_configs WHERE product_id = $1`, [
+      productId,
+    ]);
+    await client.query(`DELETE FROM product_available_sizes WHERE product_id = $1`, [
       productId,
     ]);
 
@@ -612,6 +734,7 @@ exports.addPrintConfig = async (req, res, next) => {
 
 // POST /api/catalog/colors
 exports.saveColor = async (req, res, next) => {
+  const client = await db.connect();
   try {
     await ensureColorCatalogConstraint();
 
@@ -638,19 +761,24 @@ exports.saveColor = async (req, res, next) => {
         .json({ message: 'Nomor katalog warna harus berupa angka bulat positif.' });
     }
 
+    await client.query('BEGIN');
+
+    let savedColorId;
     if (id) {
-      await db.query(
+      const updated = await client.query(
         `UPDATE colors
          SET name = $1,
              hex_code = $2,
              catalog_number = $3,
              is_active = $4,
              updated_at = now()
-         WHERE id = $5`,
+         WHERE id = $5
+         RETURNING id`,
         [cleanName, validHex, validNum, Boolean(isActive), Number(id)]
       );
+      savedColorId = updated.rows[0]?.id || Number(id);
     } else {
-      await db.query(
+      const inserted = await client.query(
         `INSERT INTO colors (catalog_number, name, hex_code, is_active)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (name)
@@ -658,20 +786,50 @@ exports.saveColor = async (req, res, next) => {
            hex_code = COALESCE(EXCLUDED.hex_code, colors.hex_code),
            catalog_number = COALESCE(EXCLUDED.catalog_number, colors.catalog_number),
            is_active = EXCLUDED.is_active,
-           updated_at = now()`,
+           updated_at = now()
+         RETURNING id`,
         [validNum, cleanName, validHex, Boolean(isActive)]
       );
+      savedColorId = inserted.rows[0].id;
     }
+
+    if (Boolean(isActive)) {
+      await client.query(
+        `INSERT INTO product_colors (product_id, color_id)
+         SELECT id, $1 FROM products WHERE is_active = true
+         ON CONFLICT (product_id, color_id) DO NOTHING`,
+        [savedColorId]
+      );
+      await client.query(
+        `INSERT INTO product_allowed_colors (product_id, color_id)
+         SELECT id, $1 FROM products WHERE is_active = true
+         ON CONFLICT (product_id, color_id) DO NOTHING`,
+        [savedColorId]
+      );
+    } else {
+      await client.query(`DELETE FROM product_colors WHERE color_id = $1`, [
+        savedColorId,
+      ]);
+      await client.query(
+        `DELETE FROM product_allowed_colors WHERE color_id = $1`,
+        [savedColorId]
+      );
+    }
+
+    await client.query('COMMIT');
 
     const updatedCatalog = await fetchFullCatalogData(db);
     res.json(updatedCatalog);
   } catch (err) {
+    await client.query('ROLLBACK');
     if (err.code === '23514' || err.code === '23505') {
       return res.status(400).json({
         message: `Gagal menyimpan warna: ${err.detail || err.message}`,
       });
     }
     next(err);
+  } finally {
+    client.release();
   }
 };
 

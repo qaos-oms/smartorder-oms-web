@@ -40,6 +40,19 @@ const normalizeCatalog = (data = {}) => ({
   priceRules: data.priceRules || [],
 });
 
+const SLEEVE_OPTIONS = [
+  "Short Sleeve",
+  "Long Sleeve",
+  "Short Sleeve Anak",
+  "Long Sleeve Anak",
+  "Short Sleeve Oversize",
+  "Short Sleeve Slimfit",
+  "Rib Long Sleeve",
+  "Raglan Short Sleeve",
+  "Raglan Long Sleeve",
+  "Raglan 3/4",
+];
+
 function getProductVisualTheme(code = "", name = "") {
   const key = `${code} ${name}`.toLowerCase();
   if (key.includes("polo")) {
@@ -118,9 +131,11 @@ export default function CatalogPage() {
 
   // Form Modal Tambah Produk
   const [newProductType, setNewProductType] = useState("");
+  const [newMaterialsList, setNewMaterialsList] = useState([]);
   const [newMaterialName, setNewMaterialName] = useState("");
   const [isCustomProductType, setIsCustomProductType] = useState(false);
   const [isCustomMaterialName, setIsCustomMaterialName] = useState(false);
+  const [newSleeveTypes, setNewSleeveTypes] = useState([]);
   const [newDescription, setNewDescription] = useState("");
   const [newStartingPrice, setNewStartingPrice] = useState("");
   const [newLeadDays, setNewLeadDays] = useState("7");
@@ -137,6 +152,7 @@ export default function CatalogPage() {
   const [editSizeRows, setEditSizeRows] = useState([]);
   const [setupMaterial, setSetupMaterial] = useState("");
   const [setupSleeveType, setSetupSleeveType] = useState("");
+  const [editSleeveTypes, setEditSleeveTypes] = useState([]);
   const [materialInputToAdd, setMaterialInputToAdd] = useState("");
   const [isCustomManageMaterial, setIsCustomManageMaterial] = useState(false);
 
@@ -254,9 +270,11 @@ export default function CatalogPage() {
 
   const openAddModal = () => {
     setNewProductType("");
+    setNewMaterialsList([]);
     setNewMaterialName("");
     setIsCustomProductType(false);
     setIsCustomMaterialName(false);
+    setNewSleeveTypes([]);
     setNewDescription("");
     setNewStartingPrice("");
     setNewLeadDays("7");
@@ -265,13 +283,59 @@ export default function CatalogPage() {
     setIsAddModalOpen(true);
   };
 
+  const handleAddNewMaterialChip = () => {
+    const clean = newMaterialName.trim();
+    if (!clean) return;
+    if (!newMaterialsList.some((m) => m.toLowerCase() === clean.toLowerCase())) {
+      setNewMaterialsList((prev) => [...prev, clean]);
+    }
+    setNewMaterialName("");
+    setIsCustomMaterialName(false);
+  };
+
+  const handleRemoveNewMaterialChip = (matName) => {
+    setNewMaterialsList((prev) => prev.filter((m) => m !== matName));
+  };
+
+  const toggleNewSleeve = (sleeve) => {
+    setNewSleeveTypes((prev) =>
+      prev.includes(sleeve) ? prev.filter((s) => s !== sleeve) : [...prev, sleeve]
+    );
+  };
+
+  const toggleEditSleeve = (sleeve) => {
+    setEditSleeveTypes((prev) =>
+      prev.includes(sleeve) ? prev.filter((s) => s !== sleeve) : [...prev, sleeve]
+    );
+  };
+
   const handleCreateProductSubmit = async (e) => {
     e.preventDefault();
+    const pendingMat = newMaterialName.trim();
+    const combinedMaterials = [...newMaterialsList];
+    if (
+      pendingMat &&
+      !combinedMaterials.some((m) => m.toLowerCase() === pendingMat.toLowerCase())
+    ) {
+      combinedMaterials.push(pendingMat);
+    }
+
+    if (combinedMaterials.length === 0) {
+      setFeedback({
+        type: "error",
+        title: "Material Belum Dipilih",
+        message: "Pilih atau tambahkan minimal 1 material / bahan untuk produk ini.",
+      });
+      return;
+    }
+
     try {
       setSaving(true);
       const updated = await catalogApi.createProduct({
         productType: newProductType.trim(),
-        materialName: newMaterialName.trim(),
+        materials: combinedMaterials,
+        materialName: combinedMaterials[0],
+        sleeveTypes: newSleeveTypes,
         description: newDescription,
         startingPrice: newStartingPrice,
         estimatedLeadDays: newLeadDays,
@@ -284,9 +348,11 @@ export default function CatalogPage() {
       setFeedback({
         type: "success",
         title: "Katalog Produk Diperbarui",
-        message: `Jenis produk "${newProductType.trim()}"${
-          newMaterialName.trim() ? ` dengan material "${newMaterialName.trim()}"` : ""
-        } berhasil disimpan ke database dan siap dipilih pada formulir pesanan.`,
+        message: `Jenis produk "${newProductType.trim()}" dengan ${
+          combinedMaterials.length
+        } material (${combinedMaterials.join(
+          ", "
+        )}) berhasil disimpan ke database dan siap dipilih pada formulir pesanan.`,
       });
     } catch (err) {
       setFeedback({
@@ -338,6 +404,9 @@ export default function CatalogPage() {
     setEditSizeRows(Array.from(rowMap.values()));
     setSetupMaterial((prod.materials || [])[0]?.name || "");
     setSetupSleeveType("");
+    setEditSleeveTypes(
+      (prod.sleeveTypes || []).filter((s) => s && s !== "None" && s !== "NA")
+    );
     setMaterialInputToAdd("");
     setIsCustomManageMaterial(false);
     setNewCfgCode("");
@@ -405,6 +474,7 @@ export default function CatalogPage() {
           unitPrice: Number(row.unitPrice),
           wholesalePrice: Number(row.wholesalePrice),
         })),
+        sleeveTypes: editSleeveTypes,
       });
 
       setCatalog(normalizeCatalog(updated));
@@ -884,7 +954,7 @@ export default function CatalogPage() {
         </div>
       </motion.div>
 
-      {/* MODAL 1: TAMBAH PRODUK & MATERIAL (2 FIELD TERPISAH) */}
+      {/* MODAL 1: TAMBAH PRODUK & MATERIAL (MULTI-MATERIAL + TIPE LENGAN OPSIONAL) */}
       <AnimatePresence>
         {isAddModalOpen && (
           <motion.div
@@ -985,63 +1055,138 @@ export default function CatalogPage() {
                     </small>
                   </div>
 
-                  {/* FIELD 2: MATERIAL (TERPISAH) */}
+                  {/* FIELD 2: MULTI-MATERIAL / BAHAN */}
                   <div className="cat-field">
                     <label>
                       Material / Bahan <span className="req">*</span>
                     </label>
-                    {!isCustomMaterialName ? (
-                      <select
-                        value={newMaterialName}
-                        onChange={(e) => {
-                          if (e.target.value === "__NEW__") {
-                            setIsCustomMaterialName(true);
-                            setNewMaterialName("");
-                          } else {
-                            setNewMaterialName(e.target.value);
-                          }
-                        }}
-                        required
-                      >
-                        <option value="">Pilih material / bahan</option>
-                        {hasCustomMaterialOption && (
-                          <option value={newMaterialName.trim()}>
-                            {newMaterialName.trim()} (Baru)
-                          </option>
-                        )}
-                        {catalog.materials.map((m) => (
-                          <option key={m.id} value={m.name}>
-                            {m.name}
-                          </option>
-                        ))}
-                        <option value="__NEW__">+ Tambah Material Baru...</option>
-                      </select>
-                    ) : (
-                      <div className="cat-inline-add">
+                    <div className="cat-inline-add">
+                      {!isCustomMaterialName ? (
+                        <select
+                          value={newMaterialName}
+                          onChange={(e) => {
+                            if (e.target.value === "__NEW__") {
+                              setIsCustomMaterialName(true);
+                              setNewMaterialName("");
+                            } else {
+                              setNewMaterialName(e.target.value);
+                            }
+                          }}
+                          required={newMaterialsList.length === 0}
+                        >
+                          <option value="">Pilih material / bahan</option>
+                          {hasCustomMaterialOption && (
+                            <option value={newMaterialName.trim()}>
+                              {newMaterialName.trim()} (Baru)
+                            </option>
+                          )}
+                          {catalog.materials
+                            .filter(
+                              (m) =>
+                                !newMaterialsList.some(
+                                  (added) =>
+                                    added.toLowerCase() === m.name.toLowerCase()
+                                )
+                            )
+                            .map((m) => (
+                              <option key={m.id} value={m.name}>
+                                {m.name}
+                              </option>
+                            ))}
+                          <option value="__NEW__">+ Tambah Material Baru...</option>
+                        </select>
+                      ) : (
                         <input
                           type="text"
                           value={newMaterialName}
                           onChange={(e) => setNewMaterialName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleAddNewMaterialChip();
+                            }
+                          }}
                           placeholder="Ketik material baru (misal: Fleece)"
-                          required
+                          required={newMaterialsList.length === 0}
                           autoFocus
                         />
-                        <button
-                          type="button"
-                          className="btn-cat-inline"
-                          onClick={() => {
-                            setNewMaterialName((prev) => prev.trim());
-                            setIsCustomMaterialName(false);
-                          }}
-                        >
-                          Pakai
-                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn-cat-inline"
+                        onClick={handleAddNewMaterialChip}
+                      >
+                        + Tambah
+                      </button>
+                    </div>
+
+                    {newMaterialsList.length > 0 && (
+                      <div
+                        className="cat-chip-editor"
+                        style={{ marginTop: "8px", marginBottom: "2px" }}
+                      >
+                        {newMaterialsList.map((mat) => (
+                          <span key={mat} className="cat-removable-chip">
+                            {mat}
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveNewMaterialChip(mat)}
+                              aria-label={`Hapus ${mat}`}
+                            >
+                              <X size={12} />
+                            </button>
+                          </span>
+                        ))}
                       </div>
                     )}
+
                     <small>
-                      Tersimpan di tabel master materials untuk dropdown form
-                      pesanan.
+                      Bisa menambahkan lebih dari 1 material untuk satu jenis produk.
                     </small>
+                  </div>
+                </div>
+
+                {/* TIPE LENGAN (OPSIONAL) */}
+                <div className="cat-subbox" style={{ marginTop: "12px" }}>
+                  <label className="cat-subbox-title">
+                    Tipe Lengan Tersedia (Opsional — kosongkan jika tanpa lengan)
+                  </label>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: "6px",
+                      marginTop: "6px",
+                    }}
+                  >
+                    {SLEEVE_OPTIONS.map((sleeve) => {
+                      const active = newSleeveTypes.includes(sleeve);
+                      return (
+                        <button
+                          key={sleeve}
+                          type="button"
+                          onClick={() => toggleNewSleeve(sleeve)}
+                          style={{
+                            padding: "5px 10px",
+                            borderRadius: "999px",
+                            fontSize: "12px",
+                            fontWeight: 500,
+                            border: active
+                              ? "1px solid #2563eb"
+                              : "1px solid #e2e8f0",
+                            backgroundColor: active ? "#eff6ff" : "#ffffff",
+                            color: active ? "#1d4ed8" : "#475569",
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
+                          }}
+                        >
+                          {active && <Check size={12} />}
+                          {sleeve}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -1277,6 +1422,51 @@ export default function CatalogPage() {
                   </div>
                 </div>
 
+                {/* KELOLA TIPE LENGAN UNTUK PRODUK INI */}
+                <div className="cat-subbox" style={{ marginTop: "14px" }}>
+                  <label className="cat-subbox-title">
+                    Tipe Lengan Tersedia (Opsional — kosongkan jika produk tanpa lengan)
+                  </label>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: "6px",
+                      marginTop: "6px",
+                    }}
+                  >
+                    {SLEEVE_OPTIONS.map((sleeve) => {
+                      const active = editSleeveTypes.includes(sleeve);
+                      return (
+                        <button
+                          key={sleeve}
+                          type="button"
+                          onClick={() => toggleEditSleeve(sleeve)}
+                          style={{
+                            padding: "5px 10px",
+                            borderRadius: "999px",
+                            fontSize: "12px",
+                            fontWeight: 500,
+                            border: active
+                              ? "1px solid #2563eb"
+                              : "1px solid #e2e8f0",
+                            backgroundColor: active ? "#eff6ff" : "#ffffff",
+                            color: active ? "#1d4ed8" : "#475569",
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
+                          }}
+                        >
+                          {active && <Check size={12} />}
+                          {sleeve}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* UKURAN DAN HARGA PER METODE CETAK / BORDIR */}
                 <div className="cat-subbox cat-size-setup" style={{ marginTop: "14px" }}>
                   <div className="cat-size-setup-heading">
                     <div>
