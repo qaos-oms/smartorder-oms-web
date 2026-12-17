@@ -473,6 +473,78 @@
   color: #8993A2 !important;
 }
 
+.order-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.order-delete-button:hover {
+  color: #dc2626;
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.order-delete-button {
+  color: #dc2626;
+}
+
+.order-delete-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  padding: 12px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 12.5px;
+}
+
+.order-delete-summary strong {
+  min-width: 0;
+  color: #0f172a;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.order-delete-warning {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.order-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.order-delete-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.order-delete-confirm:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
 /* PAGINATION */
 
 .order-pagination {

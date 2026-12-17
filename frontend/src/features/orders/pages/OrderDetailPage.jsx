@@ -1043,7 +1043,7 @@ export default function OrderDetailPage({
                 </div>
                 <div>
                   <h3>Hapus Pesanan Ini?</h3>
-                  <p>Seluruh item &amp; riwayat pesanan akan dihapus permanen.</p>
+                  <p>Pesanan beserta rincian produk, pembayaran, riwayat status, dan dokumen yang tertaut akan dihapus permanen.</p>
                 </div>
               </div>
 

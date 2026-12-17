@@ -51,7 +51,11 @@ function getDocTypeBadgeClass(rawType = "") {
 
 function formatDateShort(dateInput) {
   if (!dateInput) return "-";
-  const d = new Date(dateInput);
+  const dateOnly =
+    typeof dateInput === "string" && dateInput.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const d = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(dateInput);
   if (Number.isNaN(d.getTime())) return String(dateInput);
   return new Intl.DateTimeFormat("id-ID", {
     day: "2-digit",
@@ -62,6 +66,9 @@ function formatDateShort(dateInput) {
 
 function getDateGroupKey(dateInput) {
   if (!dateInput) return "TANPA_TANGGAL";
+  const dateOnly =
+    typeof dateInput === "string" && dateInput.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnly) return `${dateOnly[1]}-${dateOnly[2]}-${dateOnly[3]}`;
   const d = new Date(dateInput);
   if (Number.isNaN(d.getTime())) return String(dateInput);
   const year = d.getFullYear();

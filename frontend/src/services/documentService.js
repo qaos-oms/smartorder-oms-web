@@ -1,3 +1,5 @@
+import { TOKEN_STORAGE_KEY } from "./api";
+
 const RAW_API_URL =
   import.meta.env.VITE_API_BASE_URL ||
   import.meta.env.VITE_API_URL ||
@@ -5,12 +7,20 @@ const RAW_API_URL =
 
 const API_URL = RAW_API_URL.replace(/\/api\/?$/, "");
 
+function authHeaders(extraHeaders = {}) {
+  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+  return {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...extraHeaders,
+  };
+}
+
 export async function createDocumentApi(payload) {
   const { order } = payload;
 
   const response = await fetch(`${API_URL}/api/documents`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
       document_number: payload.document_number,
       order_id: order.dbId || order.id,
@@ -58,7 +68,8 @@ export async function downloadDocumentPdfApi(
   });
 
   const response = await fetch(
-    `${API_URL}/api/documents/${documentId}/download?${params.toString()}`
+    `${API_URL}/api/documents/${documentId}/download?${params.toString()}`,
+    { headers: authHeaders() }
   );
   if (!response.ok) {
     throw new Error("Gagal mengunduh file PDF dari server");
@@ -76,7 +87,9 @@ export async function downloadDocumentPdfApi(
 }
 
 export async function getDocumentsApi() {
-  const response = await fetch(`${API_URL}/api/documents`);
+  const response = await fetch(`${API_URL}/api/documents`, {
+    headers: authHeaders(),
+  });
   if (!response.ok) {
     throw new Error("Gagal mengambil daftar dokumen");
   }
@@ -86,6 +99,7 @@ export async function getDocumentsApi() {
 export async function deleteDocumentApi(documentId) {
   const response = await fetch(`${API_URL}/api/documents/${documentId}`, {
     method: "DELETE",
+    headers: authHeaders(),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {

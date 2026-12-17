@@ -21,6 +21,7 @@ function parseFlexibleDateInputToIso(dateStr) {
     may: "05",
     jun: "06",
     jul: "07",
+    agt: "08",
     agu: "08",
     aug: "08",
     sep: "09",
@@ -750,9 +751,8 @@ function getPredictionInput(detail) {
   }));
   const totalQuantity = items.reduce((sum, item) => sum + item.size_breakdown
     .reduce((itemSum, size) => itemSum + size.quantity, 0), 0);
-  const orderDate = detail.order.order_date instanceof Date
-    ? detail.order.order_date.toISOString().slice(0, 10)
-    : String(detail.order.order_date).slice(0, 10);
+  const orderDate =
+    dateOnly(detail.order.order_date) || String(detail.order.order_date).slice(0, 10);
   const stockStatus = String(detail.order.stock_status || "ready").toLowerCase() === "kosong"
     ? "Kosong"
     : "Ready";
@@ -861,7 +861,13 @@ async function getOrderListRows() {
 
 function dateOnly(value) {
   if (!value) return null;
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return null;
+    const year = value.getFullYear();
+    const month = String(value.getMonth() + 1).padStart(2, "0");
+    const day = String(value.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
   const match = String(value).match(/^\d{4}-\d{2}-\d{2}/);
   return match ? match[0] : null;
 }
@@ -1151,7 +1157,7 @@ async function deleteOrder(id) {
     }
     const order = result.rows[0];
 
-    await client.query("DELETE FROM documents WHERE order_id = $1", [order.id]).catch(() => {});
+    await client.query("DELETE FROM documents WHERE order_code = $1", [order.order_number]);
     await client.query("DELETE FROM payments WHERE order_id = $1", [order.id]);
     await client.query("DELETE FROM order_status_logs WHERE order_id = $1", [order.id]);
     await client.query("DELETE FROM order_items WHERE order_id = $1", [order.id]);

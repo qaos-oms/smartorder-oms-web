@@ -111,7 +111,7 @@ export default function ResetPasswordPage() {
             Kembali
           </Link>
           <button type="submit" className="auth-primary-btn" disabled={submitting || !token}>
-            {submitting ? 'Menyimpan...' : 'Kirim Link Reset'}
+            {submitting ? 'Menyimpan...' : 'Simpan Password Baru'}
           </button>
         </div>
       </form>

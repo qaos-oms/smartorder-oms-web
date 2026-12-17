@@ -32,9 +32,18 @@ function mapUiStatusToDb(uiStatus) {
   return UI_TO_DB_STATUS[uiStatus] || String(uiStatus).toUpperCase();
 }
 
+function parseDateForDisplay(dateInput) {
+  if (dateInput instanceof Date) return new Date(dateInput.getTime());
+  const dateOnly =
+    typeof dateInput === "string" && dateInput.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(dateInput);
+}
+
 function formatDateId(dateInput) {
   if (!dateInput) return "-";
-  const d = new Date(dateInput);
+  const d = parseDateForDisplay(dateInput);
   if (Number.isNaN(d.getTime())) return String(dateInput);
   return new Intl.DateTimeFormat("id-ID", {
     day: "2-digit",
@@ -57,6 +66,7 @@ function parseDateInputToIso(dateStr) {
     may: "05",
     jun: "06",
     jul: "07",
+    agt: "08",
     agu: "08",
     aug: "08",
     sep: "09",
@@ -284,25 +294,28 @@ function buildOrderViewModel(row, items = [], payments = [], statusLogs = []) {
   );
 
   const uiStatus = mapDbStatusToUi(row.status);
-  const dpPaid =
-    uiStatus === "Selesai"
-      ? total
-      : dpPaidFromPayments > 0
-      ? dpPaidFromPayments
-      : Number(row.dp_target_amount ?? row.dp_amount) || 0;
+  const dpPaid = uiStatus === "Selesai" ? total : dpPaidFromPayments;
 
-  const aiDays = Number(row.ai_predicted_days) || null;
-  const orderDateObj = row.order_date ? new Date(row.order_date) : new Date();
+  const aiDaysValue = Number(row.ai_predicted_days);
+  const aiDays =
+    row.ai_predicted_days == null ||
+    row.ai_predicted_days === "" ||
+    !Number.isFinite(aiDaysValue)
+      ? null
+      : aiDaysValue;
+  const orderDateObj = row.order_date ? parseDateForDisplay(row.order_date) : new Date();
   const aiFinishObj = row.ai_estimated_completion_date
-    ? new Date(row.ai_estimated_completion_date)
-    : aiDays ? new Date(orderDateObj) : null;
+    ? parseDateForDisplay(row.ai_estimated_completion_date)
+    : aiDays !== null ? new Date(orderDateObj) : null;
   if (aiFinishObj && !row.ai_estimated_completion_date) aiFinishObj.setDate(aiFinishObj.getDate() + aiDays);
 
-  let aiDiffText = aiDays ? "Sesuai jadwal deadline" : "Prediksi belum tersedia";
+  let aiDiffText = aiDays !== null ? "Sesuai jadwal deadline" : "Prediksi belum tersedia";
   if (aiFinishObj && (row.deadline ?? row.deadline_date)) {
-    const deadlineObj = new Date(row.deadline ?? row.deadline_date);
+    const deadlineObj = parseDateForDisplay(row.deadline ?? row.deadline_date);
     const diffDays = Math.round(
-      (deadlineObj.getTime() - aiFinishObj.getTime()) / (1000 * 60 * 60 * 24)
+      (Date.UTC(deadlineObj.getFullYear(), deadlineObj.getMonth(), deadlineObj.getDate()) -
+        Date.UTC(aiFinishObj.getFullYear(), aiFinishObj.getMonth(), aiFinishObj.getDate())) /
+        (1000 * 60 * 60 * 24)
     );
     if (diffDays > 0) {
       aiDiffText = `${diffDays} hari sebelum deadline`;
@@ -317,8 +330,11 @@ function buildOrderViewModel(row, items = [], payments = [], statusLogs = []) {
     dbId: row.id,
     id: row.order_number ?? row.order_code,
     date: formatDateId(row.order_date),
+    createdAt: formatDateId(row.created_at),
     rawOrderDate: row.order_date,
     customer: row.customer_institution || row.customer_name || "-",
+    customerName: row.customer_name || "-",
+    company: row.customer_institution || "-",
     contact: row.customer_name || "-",
     phone: row.customer_whatsapp ?? row.customer_phone ?? "-",
     address: row.shipping_address || "-",

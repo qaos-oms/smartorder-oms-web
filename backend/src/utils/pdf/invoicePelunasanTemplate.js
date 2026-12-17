@@ -77,7 +77,13 @@ function renderInvoicePelunasan(doc, docData) {
   const subtotal = Number(docData.subtotal) || Number(docData.total_order) || 0;
   const discount = Number(docData.discount) || 0;
   const totalOrder = Number(docData.total_order) || subtotal - discount;
-  const balanceDue = Number(docData.amount_due) || Math.round(totalOrder * 0.5);
+  const amountDue = Number(docData.amount_due);
+  const balanceDue =
+    docData.amount_due != null &&
+    docData.amount_due !== "" &&
+    Number.isFinite(amountDue)
+    ? amountDue
+    : Math.round(totalOrder * 0.5);
   const partialPaid = Math.max(0, totalOrder - balanceDue);
 
   const calcLabelX = 365;

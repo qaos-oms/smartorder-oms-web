@@ -17,7 +17,10 @@ const formatRupiahDecimal = (num) => {
 
 const formatDateSlash = (dateStr) => {
   if (!dateStr) return "-";
-  const d = new Date(dateStr);
+  const dateOnly = typeof dateStr === "string" && dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const d = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(dateStr);
   if (Number.isNaN(d.getTime())) return String(dateStr);
   return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
 };

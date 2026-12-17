@@ -1,5 +1,6 @@
 const express = require("express");
 const router = express.Router();
+const { authenticateJWT, requireRoles } = require("../middleware/auth.middleware");
 const validate = require("../middleware/validate");
 const {
   createOrderSchema,
@@ -17,6 +18,8 @@ const {
   updateOrderDetails,
   deleteOrder,
 } = require("../controllers/orderController");
+
+router.use(authenticateJWT, requireRoles("ADMIN", "OWNER"));
 
 router.post("/", validate(createOrderSchema), createOrder);
 router.get("/", getAllOrders);
