@@ -78,6 +78,19 @@ const updateProductSchema = Joi.object({
     .optional(),
   isActive: Joi.boolean().optional(),
   materials: Joi.array().items(Joi.string().trim()).optional(),
+  availableSizes: Joi.array().items(Joi.object({
+    materialName: Joi.string().trim().min(1).required(),
+    sleeveTypeId: Joi.number().integer().positive().allow(null).required(),
+    sizeId: Joi.number().integer().positive().required(),
+  })).optional(),
+  priceRules: Joi.array().items(Joi.object({
+    materialName: Joi.string().trim().min(1).required(),
+    sleeveTypeId: Joi.number().integer().positive().allow(null).required(),
+    sizeId: Joi.number().integer().positive().required(),
+    printConfigId: Joi.number().integer().positive().allow(null).required(),
+    unitPrice: Joi.number().min(0).required(),
+    wholesalePrice: Joi.number().min(0).required(),
+  })).optional(),
 });
 
 const printConfigSchema = Joi.object({

@@ -38,7 +38,8 @@ async function ensureColorCatalogConstraint() {
 }
 
 async function fetchFullCatalogData(client = db) {
-  const [productsRes, materialsRes, prodMaterialsRes, colorsRes, printConfigsRes] =
+  const [productsRes, materialsRes, prodMaterialsRes, colorsRes, printConfigsRes,
+    sizeRows, sleeveRows, availableSizesRes, priceRulesRes] =
     await Promise.all([
       client.query(`
         SELECT id, code, name, description, starting_price,
@@ -73,6 +74,10 @@ async function fetchFullCatalogData(client = db) {
         WHERE ppc.is_active = true
         ORDER BY ppc.product_id ASC, ppc.id ASC
       `),
+      client.query(`SELECT id, code, sort_order FROM sizes ORDER BY sort_order, code`),
+      client.query(`SELECT id, name FROM sleeve_types WHERE is_active = true ORDER BY name`),
+      client.query(`SELECT product_id, material_id, sleeve_type_id, size_id FROM product_available_sizes`),
+      client.query(`SELECT product_id, material_id, sleeve_type_id, size_id, price_tier, selling_price FROM product_price_rules`),
     ]);
 
   const materialsByProduct = new Map();
@@ -116,6 +121,10 @@ async function fetchFullCatalogData(client = db) {
     materials: materialsRes.rows,
     colors: colorsRes.rows,
     printConfigs: printConfigsRes.rows,
+    sizes: sizeRows.rows,
+    sleeveTypes: sleeveRows.rows,
+    availableSizes: availableSizesRes.rows,
+    priceRules: priceRulesRes.rows,
   };
 }
 
@@ -316,6 +325,8 @@ exports.updateProduct = async (req, res, next) => {
       estimatedLeadDays,
       isActive,
       materials = [],
+      availableSizes,
+      priceRules,
     } = req.body;
 
     const cleanName = String(name || '').trim();
@@ -324,6 +335,12 @@ exports.updateProduct = async (req, res, next) => {
     }
 
     await client.query('BEGIN');
+
+    const existingProduct = await client.query(`SELECT id FROM products WHERE id = $1`, [productId]);
+    if (!existingProduct.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'Produk tidak ditemukan.' });
+    }
 
     await client.query(
       `UPDATE products
@@ -390,6 +407,74 @@ exports.updateProduct = async (req, res, next) => {
          ON CONFLICT (product_id, material_id) DO NOTHING`,
         [productId, matId]
       );
+    }
+
+    if (Array.isArray(availableSizes) || Array.isArray(priceRules)) {
+      const materialIds = new Map();
+      const getMaterialId = async (materialName) => {
+        const key = String(materialName || '').trim().toLowerCase();
+        if (!key) throw new Error('Material pada ukuran dan harga wajib diisi.');
+        if (materialIds.has(key)) return materialIds.get(key);
+        const found = await client.query(
+          `SELECT id FROM materials WHERE LOWER(name) = LOWER($1) AND is_active = true LIMIT 1`,
+          [String(materialName).trim()]
+        );
+        if (!found.rows.length) throw new Error(`Material "${materialName}" belum terdaftar pada produk.`);
+        materialIds.set(key, found.rows[0].id);
+        return found.rows[0].id;
+      };
+
+      if (Array.isArray(availableSizes)) {
+        await client.query(`DELETE FROM product_available_sizes WHERE product_id = $1`, [productId]);
+        for (const row of availableSizes) {
+          const materialId = await getMaterialId(row.materialName);
+          await client.query(
+            `INSERT INTO product_available_sizes (product_id, material_id, sleeve_type_id, size_id)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT DO NOTHING`,
+            [productId, materialId, row.sleeveTypeId, row.sizeId]
+          );
+        }
+      }
+
+      if (Array.isArray(priceRules)) {
+        await client.query(`DELETE FROM product_price_rules WHERE product_id = $1`, [productId]);
+        const configs = await client.query(
+          `SELECT id, print_config_id FROM product_print_configs WHERE product_id = $1 AND is_active = true`,
+          [productId]
+        );
+        for (const row of priceRules) {
+          const materialId = await getMaterialId(row.materialName);
+          const material = await client.query(`SELECT name FROM materials WHERE id = $1`, [materialId]);
+          const sleeve = row.sleeveTypeId == null
+            ? null
+            : (await client.query(`SELECT name FROM sleeve_types WHERE id = $1 AND is_active = true`, [row.sleeveTypeId])).rows[0];
+          const size = (await client.query(`SELECT code FROM sizes WHERE id = $1`, [row.sizeId])).rows[0];
+          if (!size || (row.sleeveTypeId != null && !sleeve)) {
+            throw new Error('Ukuran atau tipe lengan tidak ditemukan.');
+          }
+          const config = configs.rows.find((item) => item.print_config_id === row.printConfigId);
+          if (row.printConfigId != null && !config) {
+            throw new Error('Konfigurasi cetak untuk harga tidak ditemukan pada produk.');
+          }
+          if (row.printConfigId == null && configs.rows.length) {
+            throw new Error('Setiap harga harus terhubung ke konfigurasi cetak atau bordir.');
+          }
+          const configRows = config ? [config] : [{ id: null, print_config_id: null }];
+          for (const config of configRows) {
+            for (const [tier, amount] of [['SATUAN', row.unitPrice], ['GROSIR', row.wholesalePrice]]) {
+              await client.query(
+                `INSERT INTO product_price_rules (
+                   product_id, legacy_print_config_id, material_code, sleeve_type, size_code,
+                   price_tier, selling_price, material_id, sleeve_type_id, size_id, print_config_id
+                 ) VALUES ($1, $2, $3, 'NA', $4, $5, $6, $7, $8, $9, $10)`,
+                [productId, config.id, material.rows[0].name, size.code, tier, amount,
+                  materialId, row.sleeveTypeId, row.sizeId, config.print_config_id]
+              );
+            }
+          }
+        }
+      }
     }
 
     await client.query('COMMIT');
