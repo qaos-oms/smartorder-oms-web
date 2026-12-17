@@ -723,6 +723,51 @@ exports.addPrintConfig = async (req, res, next) => {
   }
 };
 
+// DELETE /api/catalog/products/:productId/print-configs/:printConfigId
+exports.deletePrintConfig = async (req, res, next) => {
+  const productId = Number(req.params.productId);
+  const printConfigId = Number(req.params.printConfigId);
+  if (!Number.isInteger(productId) || productId < 1 || !Number.isInteger(printConfigId) || printConfigId < 1) {
+    return res.status(400).json({ message: 'ID produk atau konfigurasi cetak tidak valid.' });
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const configRes = await client.query(
+      `SELECT id FROM product_print_configs
+       WHERE product_id = $1 AND print_config_id = $2
+       FOR UPDATE`,
+      [productId, printConfigId]
+    );
+    if (!configRes.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'Konfigurasi cetak tidak ditemukan pada produk ini.' });
+    }
+
+    const productConfigId = configRes.rows[0].id;
+    await client.query(
+      `DELETE FROM product_price_rules
+       WHERE product_id = $1
+         AND (print_config_id = $2 OR legacy_print_config_id = $3)`,
+      [productId, printConfigId, productConfigId]
+    );
+    await client.query(
+      `DELETE FROM product_print_configs WHERE id = $1`,
+      [productConfigId]
+    );
+
+    await client.query('COMMIT');
+    const updatedCatalog = await fetchFullCatalogData(db);
+    return res.json(updatedCatalog);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    return next(err);
+  } finally {
+    client.release();
+  }
+};
+
 // POST /api/catalog/colors
 exports.saveColor = async (req, res, next) => {
   const client = await db.connect();

@@ -21,6 +21,10 @@ router.post(
   validate(printConfigSchema),
   catalogController.addPrintConfig
 );
+router.delete(
+  "/products/:productId/print-configs/:printConfigId",
+  catalogController.deletePrintConfig
+);
 router.post("/colors", validate(colorSchema), catalogController.saveColor);
 router.delete("/colors/:id", catalogController.deleteColor);
 
