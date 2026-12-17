@@ -415,8 +415,9 @@ export default function CatalogPage() {
     if (!materialName) return;
     const configs = (managedProduct?.printConfigs || []).filter((config) => config.is_active !== false);
     const existingKeys = new Set(editSizeRows.map((row) => `${row.materialName.toLowerCase()}:${row.sleeveTypeId || "none"}:${row.sizeId}:${row.printConfigId}`));
-    const candidateSizes = sleeveTypeId
-      ? catalog.sizes.filter((size) => size.code !== "All Size")
+    const regularSizes = catalog.sizes.filter((size) => size.code !== "All Size");
+    const candidateSizes = sleeveTypeId || editSleeveTypes.length === 0
+      ? (regularSizes.length > 0 ? regularSizes : catalog.sizes)
       : catalog.sizes.filter((size) => size.code === "All Size");
     const additions = configs.flatMap((config) => candidateSizes
       .filter((size) => !existingKeys.has(`${materialName.toLowerCase()}:${sleeveTypeId || "none"}:${size.id}:${config.print_config_id}`))
@@ -534,11 +535,22 @@ export default function CatalogPage() {
         estimatedLeadDays: editLeadDays,
         isActive: editIsActive,
         materials: editMaterials,
-        availableSizes: editSizeRows.filter((row) => row.unitPrice !== "" && row.wholesalePrice !== "").map((row) => ({
-          materialName: row.materialName,
-          sleeveTypeId: row.sleeveTypeId ? Number(row.sleeveTypeId) : null,
-          sizeId: Number(row.sizeId),
-        })),
+        availableSizes: managedProduct.printConfigs?.length
+          ? editSizeRows
+              .filter((row) => row.unitPrice !== "" && row.wholesalePrice !== "")
+              .map((row) => ({
+                materialName: row.materialName,
+                sleeveTypeId: row.sleeveTypeId ? Number(row.sleeveTypeId) : null,
+                sizeId: Number(row.sizeId),
+              }))
+          : (catalog.availableSizes || [])
+              .filter((row) => String(row.product_id) === String(managedProduct.id))
+              .map((row) => ({
+                materialName: catalog.materials.find((material) => String(material.id) === String(row.material_id))?.name || "",
+                sleeveTypeId: row.sleeve_type_id == null ? null : Number(row.sleeve_type_id),
+                sizeId: Number(row.size_id),
+              }))
+              .filter((row) => editMaterials.some((material) => material.toLowerCase() === row.materialName.toLowerCase())),
         priceRules: editSizeRows.filter((row) => row.unitPrice !== "" && row.wholesalePrice !== "").map((row) => ({
           materialName: row.materialName,
           sleeveTypeId: row.sleeveTypeId ? Number(row.sleeveTypeId) : null,
@@ -592,12 +604,33 @@ export default function CatalogPage() {
           title: "Warna Berhasil Dihapus",
           message: `Referensi warna "${targetItem.name}" telah dihapus permanen dari katalog.`,
         });
+      } else if (type === "printConfig") {
+        const updated = await catalogApi.deletePrintConfig(
+          deleteTarget.productId,
+          targetItem.print_config_id
+        );
+        setCatalog(normalizeCatalog(updated));
+        const refreshedProduct = (updated.products || []).find(
+          (product) => String(product.id) === String(deleteTarget.productId)
+        );
+        if (refreshedProduct) setManagedProduct(refreshedProduct);
+        setEditSizeRows((rows) => rows.filter(
+          (row) => String(row.printConfigId) !== String(targetItem.print_config_id)
+        ));
+        setDeleteTarget(null);
+        setFeedback({
+          type: "success",
+          title: "Konfigurasi Dihapus",
+          message: `Konfigurasi ${targetItem.custom_method} ${targetItem.code} dihapus dari produk. Harga terkait ikut dihapus dari katalog; riwayat pesanan lama tetap tersimpan.`,
+        });
       }
     } catch (err) {
       setDeleteTarget(null);
       setFeedback({
         type: "error",
-        title: type === "product" ? "Gagal Menghapus Produk" : "Gagal Menghapus Warna",
+        title: type === "product"
+          ? "Gagal Menghapus Produk"
+          : type === "color" ? "Gagal Menghapus Warna" : "Gagal Menghapus Konfigurasi",
         message: err.message,
       });
     } finally {
@@ -626,7 +659,17 @@ export default function CatalogPage() {
         );
         if (addedConfig) {
           const variants = new Map();
-          for (const row of editSizeRows) {
+          const currentSizeRows = editSizeRows.length > 0
+            ? editSizeRows
+            : (catalog.availableSizes || [])
+                .filter((row) => String(row.product_id) === String(managedProduct.id))
+                .map((row) => ({
+                  materialName: catalog.materials.find((material) => String(material.id) === String(row.material_id))?.name || "",
+                  sleeveTypeId: row.sleeve_type_id == null ? "" : String(row.sleeve_type_id),
+                  sizeId: String(row.size_id),
+                }))
+                .filter((row) => editMaterials.some((material) => material.toLowerCase() === row.materialName.toLowerCase()));
+          for (const row of currentSizeRows) {
             const key = `${row.materialName.toLowerCase()}:${row.sleeveTypeId || "none"}:${row.sizeId}`;
             if (!variants.has(key)) variants.set(key, row);
           }
@@ -1576,10 +1619,13 @@ export default function CatalogPage() {
                       {editSizeRows.map((row) => {
                         const size = catalog.sizes.find((item) => String(item.id) === String(row.sizeId));
                         const sleeve = catalog.sleeveTypes.find((item) => String(item.id) === String(row.sleeveTypeId));
+                        const sleeveLabel = sleeve?.name && !["none", "na"].includes(sleeve.name.toLowerCase())
+                          ? sleeve.name
+                          : "";
                         const config = (managedProduct.printConfigs || []).find((item) => String(item.print_config_id) === String(row.printConfigId));
                         return (
                           <div className="cat-size-row" key={`${row.materialName}:${row.sleeveTypeId || "none"}:${row.sizeId}:${row.printConfigId}`}>
-                            <span className="cat-size-label">{config ? `${config.custom_method} ${config.code} · ` : "Konfigurasi · "}{row.materialName} · {sleeve?.name || "Tanpa lengan"} · {size?.code || "Ukuran"}</span>
+                            <span className="cat-size-label">{config ? `${config.custom_method} ${config.code} · ` : "Konfigurasi · "}{row.materialName}{sleeveLabel && ` · ${sleeveLabel}`} · {size?.code || "Ukuran"}</span>
                             <input
                               type="number" min="0" value={row.unitPrice} placeholder="Harga satuan"
                               aria-label={`Harga satuan ${config?.custom_method || ""} ${config?.code || ""} ${row.materialName} ${size?.code || ""}`}
@@ -1615,6 +1661,20 @@ export default function CatalogPage() {
                         <span className="cat-cfg-code">{cfg.code}</span>
                         <span className="cat-cfg-desc">{cfg.print_details}</span>
                         <span className="cat-cfg-method">{cfg.custom_method}</span>
+                        <button
+                          type="button"
+                          className="cat-config-remove"
+                          aria-label={`Hapus konfigurasi ${cfg.custom_method} ${cfg.code}`}
+                          title="Hapus konfigurasi"
+                          disabled={saving}
+                          onClick={() => setDeleteTarget({
+                            type: "printConfig",
+                            productId: managedProduct.id,
+                            item: cfg,
+                          })}
+                        >
+                          <Trash2 size={14} />
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -1884,7 +1944,9 @@ export default function CatalogPage() {
                     <h2>
                       {deleteTarget.type === "product"
                         ? "Hapus Jenis Produk?"
-                        : "Hapus Referensi Warna?"}
+                        : deleteTarget.type === "color"
+                          ? "Hapus Referensi Warna?"
+                          : "Hapus Konfigurasi Cetak?"}
                     </h2>
                     <p>Tindakan ini tidak dapat dibatalkan.</p>
                   </div>
@@ -1914,7 +1976,7 @@ export default function CatalogPage() {
                       <strong>&ldquo;{deleteTarget.item.name}&rdquo;</strong> beserta
                       relasi material dan konfigurasi cetaknya dari katalog?
                     </>
-                  ) : (
+                  ) : deleteTarget.type === "color" ? (
                     <>
                       Anda yakin ingin menghapus warna{" "}
                       <strong>
@@ -1926,6 +1988,10 @@ export default function CatalogPage() {
                         &rdquo;
                       </strong>{" "}
                       dari daftar referensi warna katalog?
+                    </>
+                  ) : (
+                    <>
+                      Hapus konfigurasi <strong>&ldquo;{deleteTarget.item.custom_method} {deleteTarget.item.code}&rdquo;</strong> dari produk <strong>&ldquo;{managedProduct?.name}&rdquo;</strong>? Harga katalog terkait ikut dihapus. Riwayat pesanan lama tetap tersimpan.
                     </>
                   )}
                 </p>
@@ -1953,7 +2019,9 @@ export default function CatalogPage() {
                     disabled={saving}
                   >
                     <Trash2 size={14} />
-                    {saving ? "Menghapus..." : "Ya, Hapus Permanen"}
+                    {saving
+                      ? "Menghapus..."
+                      : deleteTarget.type === "printConfig" ? "Ya, Hapus Konfigurasi" : "Ya, Hapus Permanen"}
                   </button>
                 </div>
               </div>

@@ -51,6 +51,11 @@ export const catalogApi = {
       body: JSON.stringify(payload),
     }),
 
+  deletePrintConfig: (productId, printConfigId) =>
+    request(`/catalog/products/${productId}/print-configs/${printConfigId}`, {
+      method: "DELETE",
+    }),
+
   saveColor: (payload) =>
     request("/catalog/colors", {
       method: "POST",
