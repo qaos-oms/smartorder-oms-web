@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { formatDateInput } from "../../../utils/formatDate";
 import {
   X,
@@ -74,6 +74,24 @@ export default function CreateDocumentModal({
   const [includeSignature, setIncludeSignature] = useState(true);
   const [includeStamp, setIncludeStamp] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const wasOpen = useRef(false);
+
+  useEffect(() => {
+    const justOpened = isOpen && !wasOpen.current;
+    wasOpen.current = isOpen;
+    if (!justOpened) return;
+
+    const nextWeek = new Date();
+    nextWeek.setDate(nextWeek.getDate() + 7);
+    setSelectedType("quotation");
+    setSelectedOrderId(defaultOrderId || orders[0]?.id || "");
+    setIssueDate(formatDateInput());
+    setDueDate(formatDateInput(nextWeek));
+    setNotes("");
+    setIncludeSignature(true);
+    setIncludeStamp(true);
+    setIsSubmitting(false);
+  }, [isOpen, defaultOrderId, orders]);
 
   const activeDocMeta = useMemo(
     () => DOC_TYPES.find((d) => d.key === selectedType) || DOC_TYPES[0],
