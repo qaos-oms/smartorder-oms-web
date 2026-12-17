@@ -36,7 +36,7 @@ const STATUS_STEPS = [
   { key: "Menunggu DP", title: "Pembayaran DP diverifikasi", desc: "Minimal DP 50% tercatat" },
   { key: "Produksi", title: "Proses produksi", desc: "Sedang dikerjakan tim produksi" },
   { key: "Siap Dikirim", title: "Siap dikirim", desc: "QC selesai, siap pengiriman" },
-  { key: "Selesai", title: "Pesanan selesai", desc: "Barang diterima & pelunasan beres" },
+  { key: "Selesai", title: "Pesanan selesai", desc: "Barang diterima atau pesanan ditutup" },
 ];
 
 const RAW_TO_UI_STATUS = {
@@ -65,6 +65,11 @@ function normalizeOrderStatus(rawStatus) {
 
 const formatCurrency = (value) =>
   new Intl.NumberFormat("id-ID").format(value || 0);
+
+const localDateInputValue = () => {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
 
 function formatSizeBreakdown(sizeBreakdown) {
   if (!sizeBreakdown || typeof sizeBreakdown !== "object") return "-";
@@ -183,6 +188,9 @@ function mapOrderToView(order) {
     discountNote: order?.discountNote || "",
     total: order?.total ?? 0,
     dpPaid: order?.dpPaid ?? 0,
+    totalPaid: order?.totalPaid ?? order?.dpPaid ?? 0,
+    remainingPayment: order?.remainingPayment ?? Math.max(0, (order?.total || 0) - (order?.totalPaid ?? order?.dpPaid ?? 0)),
+    payments: Array.isArray(order?.payments) ? order.payments : [],
     status: normalizeOrderStatus(order?.status),
     deadline: deadlineValue,
     aiEstimationDays: order?.aiEstimationDays ?? 0,
@@ -229,6 +237,12 @@ export default function OrderDetailPage({
   const [selectedStatus, setSelectedStatus] = useState(initialData.status);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [isDeletingOrder, setIsDeletingOrder] = useState(false);
+  const [isSavingPayment, setIsSavingPayment] = useState(false);
+  const [showPaymentForm, setShowPaymentForm] = useState(false);
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentStage, setPaymentStage] = useState("DP");
+  const [paymentMethod, setPaymentMethod] = useState("Transfer Bank");
+  const [paymentDate, setPaymentDate] = useState(localDateInputValue);
   const [previousOrder, setPreviousOrder] = useState(order);
 
   if (order !== previousOrder) {
@@ -338,10 +352,10 @@ export default function OrderDetailPage({
     });
   };
 
-  const remainingPayment = Math.max(0, currentOrder.total - currentOrder.dpPaid);
+  const remainingPayment = Math.max(0, currentOrder.total - currentOrder.totalPaid);
   const paymentProgress =
     currentOrder.total > 0
-      ? Math.min(100, Math.round((currentOrder.dpPaid / currentOrder.total) * 100))
+      ? Math.min(100, Math.round((currentOrder.totalPaid / currentOrder.total) * 100))
       : 0;
 
   const normalizedCurrentStatus = normalizeOrderStatus(currentOrder.status);
@@ -385,6 +399,46 @@ export default function OrderDetailPage({
       );
     } finally {
       setIsUpdatingStatus(false);
+    }
+  };
+
+  const handleRecordPayment = async (event) => {
+    event.preventDefault();
+    if (isSavingPayment) return;
+    setIsSavingPayment(true);
+    try {
+      const updatedFromServer = await orderApi.recordPayment(currentOrder.id, {
+        payment_stage: paymentStage,
+        amount: Number(paymentAmount),
+        payment_method: paymentMethod,
+        paid_at: paymentDate,
+      });
+      const mappedUpdated = mapOrderToView(updatedFromServer);
+      setCurrentOrder(mappedUpdated);
+      onUpdateOrder?.(updatedFromServer);
+      setPaymentAmount("");
+      setPaymentStage(mappedUpdated.remainingPayment > 0 ? "FINAL" : "FULL");
+      setPaymentDate(localDateInputValue());
+      setShowPaymentForm(false);
+      showFeedbackModal("success", "Pembayaran Dicatat", "Pembayaran terverifikasi dan saldo pesanan telah diperbarui.", currentOrder.id);
+    } catch (err) {
+      showFeedbackModal("danger", "Gagal Mencatat Pembayaran", err.message || "Pembayaran tidak dapat disimpan.");
+    } finally {
+      setIsSavingPayment(false);
+    }
+  };
+
+  const handleRejectPayment = async (payment) => {
+    const reason = window.prompt("Alasan koreksi pembayaran:");
+    if (!reason?.trim()) return;
+    try {
+      const updatedFromServer = await orderApi.rejectPayment(currentOrder.id, payment.id, reason.trim());
+      const mappedUpdated = mapOrderToView(updatedFromServer);
+      setCurrentOrder(mappedUpdated);
+      onUpdateOrder?.(updatedFromServer);
+      showFeedbackModal("success", "Pembayaran Dikoreksi", "Catatan pembayaran ditandai tidak valid dan tidak lagi dihitung dalam saldo.", currentOrder.id);
+    } catch (err) {
+      showFeedbackModal("danger", "Gagal Mengoreksi Pembayaran", err.message || "Pembayaran tidak dapat dikoreksi.");
     }
   };
 
@@ -829,6 +883,10 @@ export default function OrderDetailPage({
                 <span>DP diterima</span>
                 <strong>Rp {formatCurrency(currentOrder.dpPaid)}</strong>
               </div>
+              <div className="payment-row">
+                <span>Total pembayaran diterima</span>
+                <strong>Rp {formatCurrency(currentOrder.totalPaid)}</strong>
+              </div>
             </div>
 
             <div className="progress-section">
@@ -1144,7 +1202,7 @@ export default function OrderDetailPage({
 
       {activeModal === "payment" && (
         <div className="modal-backdrop" onClick={() => setActiveModal(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card payment-history-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3>Riwayat Pembayaran</h3>
               <button
@@ -1155,28 +1213,85 @@ export default function OrderDetailPage({
                 <X size={18} />
               </button>
             </div>
-            <div className="doc-option-list">
-              <div className="doc-option-item">
-                <div>
-                  <strong>Pembayaran Uang Muka (DP 50%)</strong>
-                  <span>Terverifikasi • {currentOrder.date}</span>
-                </div>
-                <strong style={{ color: "#16A36A" }}>
-                  Rp {formatCurrency(currentOrder.dpPaid)}
-                </strong>
-              </div>
-              <div className="doc-option-item">
-                <div>
-                  <strong>Pelunasan Sisa Tagihan</strong>
-                  <span>
-                    {remainingPayment === 0
-                      ? "Lunas"
-                      : "Menunggu pelunasan (TOP 7-14 hari)"}
-                  </span>
-                </div>
-                <strong>Rp {formatCurrency(remainingPayment)}</strong>
-              </div>
+            <div className="payment-history-summary">
+              <span>Total diterima <strong>Rp {formatCurrency(currentOrder.totalPaid)}</strong></span>
+              <span>Sisa tagihan <strong>Rp {formatCurrency(remainingPayment)}</strong></span>
             </div>
+            <div className="payment-history-list">
+              {currentOrder.payments.length === 0 ? (
+                <p className="payment-history-empty">Belum ada pembayaran yang dicatat.</p>
+              ) : currentOrder.payments
+                .slice()
+                .sort((a, b) => new Date(b.paid_at || 0).getTime() - new Date(a.paid_at || 0).getTime())
+                .map((payment) => {
+                  const isVerified = String(payment.status).toUpperCase() === "VERIFIED";
+                  const stageLabel = { DP: "Uang muka (DP)", FINAL: "Pembayaran lanjutan", FULL: "Pembayaran penuh" }[payment.payment_stage] || payment.payment_stage;
+                  const paidAt = payment.paid_at ? new Date(payment.paid_at).toLocaleDateString("id-ID") : "Tanggal tidak tersedia";
+                  return (
+                    <div className="payment-history-item" key={payment.id}>
+                      <div className="payment-history-item-main">
+                        <strong>{stageLabel}</strong>
+                        <span>{payment.payment_method || "Metode tidak dicatat"} · {paidAt}</span>
+                        <small className={`payment-record-status ${isVerified ? "verified" : String(payment.status).toLowerCase()}`}>
+                          {isVerified ? "Terverifikasi" : String(payment.status).toUpperCase() === "REJECTED" ? "Dikoreksi" : "Menunggu verifikasi"}
+                          {payment.rejection_reason ? ` · ${payment.rejection_reason}` : ""}
+                        </small>
+                      </div>
+                      <strong className="payment-history-amount">Rp {formatCurrency(payment.amount)}</strong>
+                      {isVerified && (
+                        <button type="button" className="payment-correction-button" onClick={() => handleRejectPayment(payment)}>
+                          Koreksi
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+            {!showPaymentForm ? (
+              <button
+                type="button"
+                className="btn-full-secondary payment-add-button"
+                disabled={remainingPayment <= 0}
+                onClick={() => {
+                  setPaymentStage(currentOrder.totalPaid > 0 ? "FINAL" : "DP");
+                  setShowPaymentForm(true);
+                }}
+              >
+                Catat Pembayaran
+              </button>
+            ) : (
+              <form className="payment-entry-form" onSubmit={handleRecordPayment}>
+                <h4>Catat pembayaran yang sudah diterima</h4>
+                <div className="payment-entry-grid">
+                  <label>Jenis pembayaran
+                    <select value={paymentStage} onChange={(e) => setPaymentStage(e.target.value)} required>
+                      <option value="DP">Uang muka (DP)</option>
+                      <option value="FINAL">Pelunasan / pembayaran lanjutan</option>
+                      <option value="FULL" disabled={currentOrder.totalPaid > 0}>Pembayaran penuh sekaligus</option>
+                    </select>
+                  </label>
+                  <label>Jumlah diterima (Rp)
+                    <input type="number" min="1" max={remainingPayment} step="0.01" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} required />
+                  </label>
+                  <label>Metode pembayaran
+                    <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} required>
+                      <option>Transfer Bank</option>
+                      <option>Tunai</option>
+                      <option>QRIS</option>
+                      <option>Lainnya</option>
+                    </select>
+                  </label>
+                  <label>Tanggal diterima
+                    <input type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} required />
+                  </label>
+                </div>
+                <p>Pembayaran akan langsung ditandai terverifikasi. Maksimal sisa tagihan Rp {formatCurrency(remainingPayment)}.</p>
+                <div className="payment-entry-actions">
+                  <button type="button" className="btn-full-secondary" disabled={isSavingPayment} onClick={() => setShowPaymentForm(false)}>Batal</button>
+                  <button type="submit" className="btn-status-save" disabled={isSavingPayment}>{isSavingPayment ? "Menyimpan..." : "Simpan Pembayaran"}</button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

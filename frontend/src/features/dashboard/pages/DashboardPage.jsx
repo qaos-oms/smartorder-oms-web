@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import ExcelJS from "exceljs";
 import { motion } from "framer-motion";
+import { formatDateInput } from "../../../utils/formatDate";
 import { scrollReveal } from "../../../components/common/pageTransitionVariants";
 import "../../../styles/css/documents.css";
 import "../../../styles/css/order-list.css";
@@ -220,7 +221,7 @@ export default function DashboardPage({
   const handleDownloadExcel = async () => {
     try {
       setExporting(true);
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayIso = formatDateInput();
       const todayReadable = new Date().toLocaleDateString("id-ID", {
         day: "2-digit",
         month: "long",

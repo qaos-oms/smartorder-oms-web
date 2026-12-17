@@ -20,6 +20,9 @@ function buildDocumentPdf(docRecord, res, options = {}) {
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
 
+  doc.on("error", (err) => {
+    if (!res.destroyed) res.destroy(err);
+  });
   doc.pipe(res);
 
   switch (docData.type) {

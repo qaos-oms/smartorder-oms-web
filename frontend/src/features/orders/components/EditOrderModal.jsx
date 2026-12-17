@@ -732,11 +732,13 @@ function EditOrderModalForm({
     const validDiscount = Math.min(Math.max(0, numericDiscount), baseSubtotal);
     const additionalCost = Number(order?.additionalCost ?? order?.additional_cost) || 0;
     const newTotal = Math.max(0, baseSubtotal - validDiscount) + additionalCost;
-    const dpPaid =
-      order?.dpPaid != null
+    const totalPaid =
+      order?.totalPaid != null
+        ? Number(order.totalPaid)
+        : order?.dpPaid != null
         ? Number(order.dpPaid)
         : Math.round((Number(order?.total) || newTotal) * 0.5);
-    const remaining = Math.max(0, newTotal - dpPaid);
+    const remaining = Math.max(0, newTotal - totalPaid);
 
     return {
       qty: totalQty,
@@ -744,7 +746,7 @@ function EditOrderModalForm({
       subtotal: baseSubtotal,
       discount: validDiscount,
       newTotal,
-      dpPaid,
+      totalPaid,
       remaining,
     };
   }, [
@@ -959,7 +961,7 @@ function EditOrderModalForm({
       discount: pricing.discount,
       discountNote: discountNote.trim(),
       total: pricing.newTotal,
-      dpPaid: pricing.dpPaid,
+      dpPaid: pricing.totalPaid,
     };
 
     try {
@@ -1580,9 +1582,9 @@ function EditOrderModalForm({
                   </div>
 
                   <div className="edit-calc-row sub">
-                    <span>DP Diterima (Tetap)</span>
+                    <span>Total Pembayaran Diterima (Tetap)</span>
                     <span className="dp-green">
-                      Rp {formatCurrency(pricing.dpPaid)}
+                      Rp {formatCurrency(pricing.totalPaid)}
                     </span>
                   </div>
 

@@ -33,6 +33,17 @@ const updateOrderStatusSchema = Joi.object({
   }),
 });
 
+const createPaymentSchema = Joi.object({
+  payment_stage: Joi.string().valid("DP", "FINAL", "FULL").required(),
+  amount: Joi.number().positive().required(),
+  payment_method: Joi.string().trim().min(1).max(60).required(),
+  paid_at: Joi.date().iso().required(),
+});
+
+const rejectPaymentSchema = Joi.object({
+  reason: Joi.string().trim().min(3).max(500).required(),
+});
+
 // 3. DOCUMENT SCHEMAS (Sesuai payload createDocumentModal)
 const createDocumentSchema = Joi.object({
   order_id: Joi.alternatives().try(Joi.number(), Joi.string()).required(),
@@ -125,6 +136,8 @@ module.exports = {
   createOrderSchema,
   updateOrderSchema,
   updateOrderStatusSchema,
+  createPaymentSchema,
+  rejectPaymentSchema,
   createDocumentSchema,
   createProductSchema,
   updateProductSchema,

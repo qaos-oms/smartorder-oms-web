@@ -77,12 +77,13 @@ const createDocument = async (req, res) => {
 
     const totalVal = Number(total_order) || 0;
     const dpPaidVal = Number(req.body.dp_paid) || 0;
+    const totalPaidVal = Number(req.body.total_paid ?? req.body.dp_paid) || 0;
 
     let amountDue = totalVal;
     if (type === "invoice_dp") {
-      amountDue = Math.round(totalVal * 0.5);
+      amountDue = Math.max(0, Math.round(totalVal * 0.5) - dpPaidVal);
     } else if (type === "invoice_pelunasan") {
-      amountDue = Math.max(0, totalVal - dpPaidVal);
+      amountDue = Math.max(0, totalVal - totalPaidVal);
     } else if (type === "surat_jalan") {
       amountDue = 0;
     }
@@ -152,6 +153,10 @@ const downloadDocumentPdf = async (req, res) => {
     buildDocumentPdf(result.rows[0], res, { includeSignature, includeStamp });
   } catch (err) {
     console.error("Error downloadDocumentPdf:", err);
+    if (res.headersSent) {
+      res.destroy(err);
+      return;
+    }
     res.status(500).json({ message: "Gagal mengunduh PDF dokumen" });
   }
 };

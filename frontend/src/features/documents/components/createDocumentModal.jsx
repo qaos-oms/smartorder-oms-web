@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { formatDateInput } from "../../../utils/formatDate";
 import {
   X,
   FileText,
@@ -61,15 +62,13 @@ export default function CreateDocumentModal({
 }) {
   const [selectedType, setSelectedType] = useState("quotation");
   const [selectedOrderId, setSelectedOrderId] = useState(
-    defaultOrderId || orders[0]?.id || "QAOS-2026-001"
+    defaultOrderId || orders[0]?.id || ""
   );
-  const [issueDate, setIssueDate] = useState(() =>
-    new Date().toISOString().split("T")[0]
-  );
+  const [issueDate, setIssueDate] = useState(() => formatDateInput());
   const [dueDate, setDueDate] = useState(() => {
     const nextWeek = new Date();
     nextWeek.setDate(nextWeek.getDate() + 7);
-    return nextWeek.toISOString().split("T")[0];
+    return formatDateInput(nextWeek);
   });
   const [notes, setNotes] = useState("");
   const [includeSignature, setIncludeSignature] = useState(true);
@@ -88,21 +87,11 @@ export default function CreateDocumentModal({
     if (defaultOrderId && orders.some((o) => o.id === defaultOrderId)) {
       return defaultOrderId;
     }
-    return orders[0]?.id || selectedOrderId;
+    return orders[0]?.id || "";
   }, [orders, selectedOrderId, defaultOrderId]);
 
   const selectedOrder = useMemo(
-    () =>
-      orders.find((o) => o.id === effectiveOrderId) || {
-        id: effectiveOrderId || "QAOS-2026-001",
-        customer: "PT Indokoin Semesta",
-        contact: "Bpk. Haryanto",
-        phone: "0812-1314-1516",
-        productName: "Kaos Cotton Combed 30s",
-        quantity: 100,
-        total: 6450000,
-        status: "Produksi",
-      },
+    () => orders.find((o) => o.id === effectiveOrderId) || null,
     [orders, effectiveOrderId]
   );
 
@@ -128,8 +117,33 @@ export default function CreateDocumentModal({
 
   if (!isOpen) return null;
 
+  if (!selectedOrder) {
+    return (
+      <div className="doc-modal-backdrop" onClick={onClose}>
+        <div className="doc-modal-container" onClick={(e) => e.stopPropagation()}>
+          <div className="doc-modal-header">
+            <div>
+              <h2>Buat Dokumen Baru</h2>
+              <p>Pilih pesanan yang sudah tercatat untuk membuat dokumen.</p>
+            </div>
+            <button type="button" className="doc-modal-close" onClick={onClose} aria-label="Tutup">
+              <X size={16} />
+            </button>
+          </div>
+          <div className="doc-section">
+            <p className="doc-empty-orders">Belum ada pesanan yang dapat dihubungkan. Buat pesanan terlebih dahulu.</p>
+          </div>
+          <div className="doc-modal-footer">
+            <button type="button" className="btn-doc-cancel" onClick={onClose}>Tutup</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!selectedOrder) return;
     setIsSubmitting(true);
 
     const payload = {
@@ -222,7 +236,7 @@ export default function CreateDocumentModal({
               value={effectiveOrderId}
               onChange={(e) => setSelectedOrderId(e.target.value)}
             >
-              {(orders.length > 0 ? orders : [selectedOrder]).map((ord) => (
+              {orders.map((ord) => (
                 <option key={ord.id} value={ord.id}>
                   {ord.id} — {ord.customer} ({ord.productName} • {ord.quantity}{" "}
                   pcs)
@@ -373,7 +387,7 @@ export default function CreateDocumentModal({
             <button
               type="submit"
               className="btn-doc-submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || !selectedOrder}
             >
               <Check size={15} />
               {isSubmitting ? "Membuat Dokumen..." : "Terbitkan & Buat Dokumen"}

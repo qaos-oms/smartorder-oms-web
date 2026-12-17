@@ -63,6 +63,17 @@
   margin-bottom: 18px;
 }
 
+.doc-empty-orders {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px dashed #DCE1E9;
+  border-radius: 11px;
+  color: #687386;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
 .doc-section-label {
   display: block;
   font-size: 10.5px;
