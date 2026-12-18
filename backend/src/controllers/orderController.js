@@ -288,13 +288,14 @@ function buildOrderViewModel(row, items = [], payments = [], statusLogs = []) {
   const verifiedPayments = payments.filter(
     (p) => String(p.status).toUpperCase() === "VERIFIED"
   );
-  const dpPaidFromPayments = verifiedPayments.reduce(
+  const totalPaid = verifiedPayments.reduce(
     (sum, p) => sum + (Number(p.amount) || 0),
     0
   );
-
+  const dpPaid = verifiedPayments
+    .filter((payment) => String(payment.payment_stage).toUpperCase() === "DP")
+    .reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
   const uiStatus = mapDbStatusToUi(row.status);
-  const dpPaid = uiStatus === "Selesai" ? total : dpPaidFromPayments;
 
   const aiDaysValue = Number(row.ai_predicted_days);
   const aiDays =
@@ -360,6 +361,8 @@ function buildOrderViewModel(row, items = [], payments = [], statusLogs = []) {
     discountNote: "",
     total,
     dpPaid,
+    totalPaid,
+    remainingPayment: Math.max(0, total - totalPaid),
     status: uiStatus,
     deadline: formatDateId(row.deadline ?? row.deadline_date),
     rawDeadline: row.deadline ?? row.deadline_date,
@@ -463,6 +466,32 @@ const updateOrderStatus = async (req, res) => {
   }
 };
 
+const createOrderPayment = async (req, res) => {
+  try {
+    const orderId = await orderService.recordOrderPayment(req.params.id, req.body || {});
+    const detail = await orderService.getOrderById(orderId);
+    return res.status(201).json(buildOrderViewModel(detail.order, detail.items, detail.payments, detail.logs));
+  } catch (err) {
+    console.error("Error recording order payment:", err);
+    return res.status(err.status || 500).json({ message: err.message || "Gagal mencatat pembayaran." });
+  }
+};
+
+const rejectOrderPayment = async (req, res) => {
+  try {
+    const orderId = await orderService.rejectOrderPayment(
+      req.params.id,
+      req.params.paymentId,
+      req.body?.reason
+    );
+    const detail = await orderService.getOrderById(orderId);
+    return res.json(buildOrderViewModel(detail.order, detail.items, detail.payments, detail.logs));
+  } catch (err) {
+    console.error("Error rejecting order payment:", err);
+    return res.status(err.status || 500).json({ message: err.message || "Gagal mengoreksi pembayaran." });
+  }
+};
+
 const updateOrderDetails = async (req, res) => {
   try {
     const orderId = await orderService.updateOrderDetails(req.params.id, req.body || {});
@@ -497,6 +526,8 @@ module.exports = {
   getOrderById,
   predictOrderDuration,
   updateOrderStatus,
+  createOrderPayment,
+  rejectOrderPayment,
   updateOrderDetails,
   deleteOrder,
 };

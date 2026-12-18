@@ -39,6 +39,7 @@ export async function createDocumentApi(payload) {
       discount: order.discount || 0,
       total_order: order.total,
       dp_paid: order.dpPaid || 0,
+      total_paid: order.totalPaid ?? order.dpPaid ?? 0,
       type: payload.type,
       issue_date: payload.issue_date,
       due_date: payload.due_date,

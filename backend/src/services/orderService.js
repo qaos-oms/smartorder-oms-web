@@ -315,6 +315,24 @@ function buildExistingLineKey(productId, materialId, colorId, sleeveTypeId, prin
   ].join(":");
 }
 
+function getPredictionItemsSignature(items) {
+  const quantities = new Map();
+  for (const item of items) {
+    const productId = item.productId ?? item.product_id;
+    const materialId = item.materialId ?? item.material_id;
+    const sleeveTypeId = item.sleeveTypeId ?? item.sleeve_type_id ?? null;
+    const printConfigId = item.printConfigId ?? item.print_config_id ?? null;
+    const lines = item.preparedLines || [item];
+    for (const line of lines) {
+      const sizeId = line.sizeId ?? line.size_id;
+      const quantity = Number(line.quantity ?? line.qty) || 0;
+      const key = JSON.stringify([productId, materialId, sleeveTypeId, printConfigId, sizeId]);
+      quantities.set(key, (quantities.get(key) || 0) + quantity);
+    }
+  }
+  return JSON.stringify([...quantities.entries()].sort(([left], [right]) => left.localeCompare(right)));
+}
+
 async function prepareOrderItems(client, items, options = {}) {
   const { requireActiveProduct = true, existingRows = [] } = options;
   const existingByKey = new Map();
@@ -955,17 +973,118 @@ async function updateOrderStatus(id, nextStatus, notes) {
       "INSERT INTO order_status_logs (order_id, from_status, to_status, notes) VALUES ($1,$2,$3,$4)",
       [order.id, order.production_status, nextStatus, notes || `Status diperbarui menjadi ${nextStatus}`]
     );
-    if (nextStatus === "COMPLETED") {
-      const paid = await client.query(
-        "SELECT COALESCE(SUM(amount),0) AS amount FROM payments WHERE order_id = $1 AND status = 'VERIFIED'",
-        [order.id]
-      );
-      const remaining = Math.max(0, Number(order.total_amount) - Number(paid.rows[0].amount));
-      if (remaining > 0) await client.query(
-        `INSERT INTO payments (order_id, payment_stage, amount, payment_method, status, paid_at)
-         VALUES ($1, 'FINAL', $2, 'Pelunasan Admin', 'VERIFIED', NOW())`, [order.id, remaining]
+    await client.query("COMMIT");
+    return order.id;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function recordOrderPayment(id, payload) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const numeric = /^\d+$/.test(String(id));
+    const orderResult = await client.query(
+      `SELECT id, total_amount FROM orders
+       WHERE ${numeric ? "id" : "order_number"} = $1 FOR UPDATE`,
+      [numeric ? Number(id) : id]
+    );
+    if (!orderResult.rows.length) {
+      throw Object.assign(new Error("Pesanan tidak ditemukan."), { status: 404 });
+    }
+
+    const order = orderResult.rows[0];
+    const amount = Math.round(Number(payload.amount) * 100) / 100;
+    const paymentDate = new Date(payload.paid_at);
+    if (!Number.isFinite(amount) || amount <= 0 || Number.isNaN(paymentDate.getTime())) {
+      throw Object.assign(new Error("Jumlah dan tanggal pembayaran tidak valid."), { status: 400 });
+    }
+
+    const paidResult = await client.query(
+      `SELECT COALESCE(SUM(amount), 0) AS total_paid
+       FROM payments WHERE order_id = $1 AND status = 'VERIFIED'`,
+      [order.id]
+    );
+    const totalAmount = Math.max(0, Number(order.total_amount) || 0);
+    const totalPaid = Number(paidResult.rows[0].total_paid) || 0;
+    const remaining = Math.max(0, totalAmount - totalPaid);
+    if (amount > remaining + 0.001) {
+      throw Object.assign(
+        new Error(`Jumlah pembayaran melebihi sisa tagihan Rp ${Math.round(remaining).toLocaleString("id-ID")}.`),
+        { status: 400 }
       );
     }
+    if (payload.payment_stage === "FULL" && (totalPaid > 0 || Math.abs(amount - remaining) > 0.001)) {
+      throw Object.assign(
+        new Error("Pembayaran penuh hanya dapat dicatat sekali untuk seluruh sisa tagihan."),
+        { status: 400 }
+      );
+    }
+
+    await client.query(
+      `INSERT INTO payments (order_id, payment_stage, amount, payment_method, status, paid_at)
+       VALUES ($1, $2, $3, $4, 'VERIFIED', $5)`,
+      [order.id, payload.payment_stage, amount, payload.payment_method, paymentDate]
+    );
+
+    const nextTotalPaid = totalPaid + amount;
+    const paymentStatus = nextTotalPaid >= totalAmount ? "Lunas" : "Sudah DP";
+    await client.query(
+      `UPDATE orders SET payment_status = $1, updated_at = NOW() WHERE id = $2`,
+      [paymentStatus, order.id]
+    );
+
+    await client.query("COMMIT");
+    return order.id;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function rejectOrderPayment(id, paymentId, reason) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const numeric = /^\d+$/.test(String(id));
+    const orderResult = await client.query(
+      `SELECT id, total_amount FROM orders
+       WHERE ${numeric ? "id" : "order_number"} = $1 FOR UPDATE`,
+      [numeric ? Number(id) : id]
+    );
+    if (!orderResult.rows.length) {
+      throw Object.assign(new Error("Pesanan tidak ditemukan."), { status: 404 });
+    }
+    const order = orderResult.rows[0];
+    const paymentResult = await client.query(
+      `UPDATE payments SET status = 'REJECTED', rejection_reason = $1
+       WHERE id = $2 AND order_id = $3 AND status = 'VERIFIED'
+       RETURNING id`,
+      [String(reason || "").trim(), Number(paymentId), order.id]
+    );
+    if (!paymentResult.rows.length) {
+      throw Object.assign(new Error("Pembayaran tidak ditemukan atau sudah dikoreksi."), { status: 404 });
+    }
+
+    const paidResult = await client.query(
+      `SELECT COALESCE(SUM(amount), 0) AS total_paid
+       FROM payments WHERE order_id = $1 AND status = 'VERIFIED'`,
+      [order.id]
+    );
+    const totalPaid = Number(paidResult.rows[0].total_paid) || 0;
+    const totalAmount = Math.max(0, Number(order.total_amount) || 0);
+    const paymentStatus = totalPaid === 0 ? "Belum DP" : totalPaid >= totalAmount ? "Lunas" : "Sudah DP";
+    await client.query(
+      `UPDATE orders SET payment_status = $1, updated_at = NOW() WHERE id = $2`,
+      [paymentStatus, order.id]
+    );
+
     await client.query("COMMIT");
     return order.id;
   } catch (err) {
@@ -1024,6 +1143,7 @@ async function updateOrderDetails(id, payload) {
       [order.id]
     );
     const existingRows = existingItemsRes.rows;
+    const existingPredictionSignature = getPredictionItemsSignature(existingRows);
     const baseItem = existingRows[0] || {};
 
     let itemsToSave = null;
@@ -1063,6 +1183,7 @@ async function updateOrderDetails(id, payload) {
 
     let calculatedSubtotal =
       subtotal !== undefined ? Number(subtotal) : Number(order.subtotal_amount);
+    let predictionItemsChanged = false;
 
     if (itemsToSave) {
       const { subtotal: itemsSubtotal, preparedItems } = await prepareOrderItems(
@@ -1073,6 +1194,7 @@ async function updateOrderDetails(id, payload) {
           existingRows,
         }
       );
+      predictionItemsChanged = existingPredictionSignature !== getPredictionItemsSignature(preparedItems);
 
       await client.query(`DELETE FROM order_items WHERE order_id = $1`, [order.id]);
       await insertPreparedOrderItems(client, order.id, preparedItems);
@@ -1110,12 +1232,12 @@ async function updateOrderDetails(id, payload) {
          subtotal_amount = $7,
          discount_amount = $8,
          total_amount = $9,
-         ai_predicted_days = NULL,
-         ai_estimated_completion_date = NULL,
-         ai_prediction_total_quantity = NULL,
-         ai_model_version = NULL,
-         ai_prediction_status = 'PENDING',
-         ai_prediction_message = NULL,
+         ai_predicted_days = CASE WHEN $11 THEN NULL ELSE ai_predicted_days END,
+         ai_estimated_completion_date = CASE WHEN $11 THEN NULL ELSE ai_estimated_completion_date END,
+         ai_prediction_total_quantity = CASE WHEN $11 THEN NULL ELSE ai_prediction_total_quantity END,
+         ai_model_version = CASE WHEN $11 THEN NULL ELSE ai_model_version END,
+         ai_prediction_status = CASE WHEN $11 THEN 'PENDING' ELSE ai_prediction_status END,
+         ai_prediction_message = CASE WHEN $11 THEN NULL ELSE ai_prediction_message END,
          updated_at = NOW()
        WHERE id = $10`,
       [
@@ -1129,7 +1251,22 @@ async function updateOrderDetails(id, payload) {
         clampedDiscount,
         nextTotal,
         order.id,
+        predictionItemsChanged,
       ]
+    );
+
+    const verifiedPaid = await client.query(
+      `SELECT COALESCE(SUM(amount), 0) AS total_paid
+       FROM payments WHERE order_id = $1 AND status = 'VERIFIED'`,
+      [order.id]
+    );
+    const totalPaidAfterEdit = Number(verifiedPaid.rows[0].total_paid) || 0;
+    const nextPaymentStatus = totalPaidAfterEdit === 0
+      ? "Belum DP"
+      : totalPaidAfterEdit >= nextTotal ? "Lunas" : "Sudah DP";
+    await client.query(
+      `UPDATE orders SET payment_status = $1 WHERE id = $2`,
+      [nextPaymentStatus, order.id]
     );
 
     await client.query("COMMIT");
@@ -1181,6 +1318,8 @@ module.exports = {
   predictOrderDuration,
   getDeadlineNotifications,
   updateOrderStatus,
+  recordOrderPayment,
+  rejectOrderPayment,
   updateOrderDetails,
   deleteOrder,
 };
