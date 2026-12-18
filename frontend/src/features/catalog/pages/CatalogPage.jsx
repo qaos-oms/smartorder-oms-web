@@ -261,6 +261,28 @@ export default function CatalogPage() {
     });
   }, [catalog.products, searchQuery, activeCategory, sortBy]);
 
+  // Filter baris ukuran & harga berdasarkan dropdown material dan tipe lengan
+  const visibleSizeRows = useMemo(() => {
+    return editSizeRows.filter((row) => {
+      const matchMaterial =
+        !setupMaterial ||
+        row.materialName.toLowerCase() === setupMaterial.toLowerCase();
+
+      const matchSleeve = !setupSleeveType
+        ? !row.sleeveTypeId ||
+          ["none", "na"].includes(
+            (
+              catalog.sleeveTypes.find(
+                (s) => String(s.id) === String(row.sleeveTypeId)
+              )?.name || ""
+            ).toLowerCase()
+          )
+        : String(row.sleeveTypeId || "") === String(setupSleeveType);
+
+      return matchMaterial && matchSleeve;
+    });
+  }, [editSizeRows, setupMaterial, setupSleeveType, catalog.sleeveTypes]);
+
   // Warna preview di bagian bawah halaman
   const previewColors = useMemo(() => {
     return catalog.colors
@@ -1187,7 +1209,6 @@ export default function CatalogPage() {
                               setNewMaterialName(e.target.value);
                             }
                           }}
-                          required={newMaterialsList.length === 0}
                         >
                           <option value="">Pilih material / bahan</option>
                           {hasCustomMaterialOption && (
@@ -1222,7 +1243,6 @@ export default function CatalogPage() {
                             }
                           }}
                           placeholder="Ketik material baru (misal: Fleece)"
-                          required={newMaterialsList.length === 0}
                           autoFocus
                         />
                       )}
@@ -1592,7 +1612,7 @@ export default function CatalogPage() {
                   </div>
                   <div className="cat-size-setup-add">
                     <select value={setupMaterial} onChange={(e) => setSetupMaterial(e.target.value)}>
-                      <option value="">Pilih material...</option>
+                      <option value="">Semua material</option>
                       {editMaterials.map((material) => <option key={material} value={material}>{material}</option>)}
                     </select>
                     <select value={setupSleeveType} onChange={(e) => setSetupSleeveType(e.target.value)}>
@@ -1611,12 +1631,12 @@ export default function CatalogPage() {
                     </button>
                   </div>
                   {!managedProduct.printConfigs?.length && <p className="cat-size-empty">Tambahkan konfigurasi cetak atau bordir di bawah sebelum mengatur harga.</p>}
-                  {editSizeRows.length > 0 ? (
+                  {visibleSizeRows.length > 0 ? (
                     <div className="cat-size-rows">
                       <div className="cat-size-row cat-size-row-header">
                         <span>Metode / posisi / ukuran</span><span>Harga satuan (Rp)</span><span>Harga grosir (Rp)</span><span />
                       </div>
-                      {editSizeRows.map((row) => {
+                      {visibleSizeRows.map((row) => {
                         const size = catalog.sizes.find((item) => String(item.id) === String(row.sizeId));
                         const sleeve = catalog.sleeveTypes.find((item) => String(item.id) === String(row.sleeveTypeId));
                         const sleeveLabel = sleeve?.name && !["none", "na"].includes(sleeve.name.toLowerCase())
