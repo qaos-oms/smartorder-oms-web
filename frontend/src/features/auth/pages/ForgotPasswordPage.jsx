@@ -54,7 +54,7 @@ export default function ForgotPasswordPage() {
             id="forgot-email"
             type="email"
             className="auth-input"
-            placeholder="admin@qaoskreasi.id"
+            placeholder="admin@gmail.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"

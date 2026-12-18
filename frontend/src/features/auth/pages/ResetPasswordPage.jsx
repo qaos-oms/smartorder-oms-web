@@ -3,8 +3,12 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import AuthLayout from '../../../components/AuthLayout';
 import { useAuth } from '../../../context/useAuth';
 import { authApi } from '../../../services/api';
+import EyeIcon from '../component/EyeIcon';
 
 export default function ResetPasswordPage() {
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { clearSession } = useAuth();
@@ -76,34 +80,56 @@ export default function ResetPasswordPage() {
           <label className="auth-label" htmlFor="reset-password">
             Password Baru
           </label>
-          <input
-            id="reset-password"
-            type="password"
-            className="auth-input"
-            placeholder="************************"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            autoComplete="new-password"
-            disabled={submitting || !token}
-            required
-          />
+          <div className="auth-input-wrap">
+            <input
+              id="reset-password"
+              type={showPassword ? 'text' : 'password'}
+              className="auth-input auth-input--with-toggle"
+              placeholder="************************"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              autoComplete="new-password"
+              disabled={submitting || !token}
+              required
+            />
+            <button
+              type="button"
+              className="auth-password-toggle"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+              tabIndex={-1}
+            >
+              <EyeIcon open={showPassword} />
+            </button>
+          </div>
         </div>
 
         <div className="auth-field">
           <label className="auth-label" htmlFor="reset-confirm-password">
             Konfirmasi Ulang Password Baru
           </label>
-          <input
-            id="reset-confirm-password"
-            type="password"
-            className="auth-input"
-            placeholder="************************"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            autoComplete="new-password"
-            disabled={submitting || !token}
-            required
-          />
+          <div className="auth-input-wrap">
+            <input
+              id="reset-confirm-password"
+              type={showConfirmPassword ? 'text' : 'password'}
+              className="auth-input auth-input--with-toggle"
+              placeholder="************************"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              autoComplete="new-password"
+              disabled={submitting || !token}
+              required
+            />
+            <button
+              type="button"
+              className="auth-password-toggle"
+              onClick={() => setShowConfirmPassword((prev) => !prev)}
+              aria-label={showConfirmPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+              tabIndex={-1}
+            >
+              <EyeIcon open={showConfirmPassword} />
+            </button>
+          </div>
         </div>
 
         <div className="auth-actions">
