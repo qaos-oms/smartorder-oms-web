@@ -102,7 +102,7 @@ async function fetchFullCatalogData(client = db) {
     client.query(`SELECT id, code, sort_order FROM sizes ORDER BY sort_order, code`),
     client.query(`SELECT id, name FROM sleeve_types WHERE is_active = true ORDER BY name`),
     client.query(`SELECT product_id, material_id, sleeve_type_id, size_id FROM product_available_sizes`),
-    client.query(`SELECT product_id, material_id, sleeve_type_id, size_id, price_tier, selling_price FROM product_price_rules`),
+    client.query(`SELECT product_id, material_id, sleeve_type_id, size_id, print_config_id, price_tier, selling_price FROM product_price_rules`),
   ]);
 
   const materialsByProduct = new Map();
@@ -901,7 +901,7 @@ exports.deleteColor = async (req, res, next) => {
 
     const updatedCatalog = await fetchFullCatalogData(db);
     res.json(updatedCatalog);
-} catch (err) {
+  } catch (err) {
     await client.query('ROLLBACK');
     const isForeignKeyError =
       err.code === '23503' ||
