@@ -901,10 +901,15 @@ exports.deleteColor = async (req, res, next) => {
 
     const updatedCatalog = await fetchFullCatalogData(db);
     res.json(updatedCatalog);
-  } catch (err) {
+} catch (err) {
     await client.query('ROLLBACK');
-    if (err.code === '23503') {
-      return res.status(400).json({
+    const isForeignKeyError =
+      err.code === '23503' ||
+      err.cause?.code === '23503' ||
+      /foreign key constraint|order_items_color_id_fkey/i.test(err.message || '');
+
+    if (isForeignKeyError) {
+      return res.status(409).json({
         message:
           'Warna tidak dapat dihapus karena sudah digunakan pada riwayat pesanan. Silakan ubah statusnya menjadi Nonaktif.',
       });
