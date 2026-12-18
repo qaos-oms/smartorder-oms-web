@@ -176,6 +176,7 @@ export default function DashboardPage({
     "https://dashboardcapstone.streamlit.app"
   ).replace(/\/+$/, "");
 
+  // Gunakan parameter standar agar grafik tetap tampil normal
   const dashboardUrl = `${baseUrl}/?embed=true&embed_options=disable_scrolling&view=1`;
 
   useEffect(() => {
@@ -625,25 +626,35 @@ export default function DashboardPage({
           </div>
         )}
 
-        <iframe
-          key={reloadKey}
-          src={dashboardUrl}
-          title="Dashboard Penjualan SmartOrder OMS"
-          scrolling="no"
-          onLoad={() => setIsLoading(false)}
+        {/* Wrapper pemotong untuk menyembunyikan bar 'Built with Streamlit' & 'Fullscreen' */}
+        <div
           style={{
             width: "100%",
-            height: `${iframeHeight}px`,
-            border: "none",
-            display: "block",
+            height: `${Math.max(850, iframeHeight - 44)}px`,
             overflow: "hidden",
-            opacity: isLoading ? 0 : 1,
-            transition: "opacity 0.25s ease",
+            position: "relative",
           }}
-        />
+        >
+          <iframe
+            key={reloadKey}
+            src={dashboardUrl}
+            title="Dashboard Penjualan SmartOrder OMS"
+            scrolling="no"
+            onLoad={() => setIsLoading(false)}
+            style={{
+              width: "100%",
+              height: `${iframeHeight}px`,
+              border: "none",
+              display: "block",
+              overflow: "hidden",
+              opacity: isLoading ? 0 : 1,
+              transition: "opacity 0.25s ease",
+            }}
+          />
+        </div>
       </motion.div>
 
-      {/* PESANAN TERBARU (SAMA PERSIS DENGAN TABEL DAFTAR PESANAN) */}
+      {/* PESANAN TERBARU */}
       <motion.section {...revealProps} className="order-table-card">
         <div className="dashboard-recent-toolbar">
           <div>

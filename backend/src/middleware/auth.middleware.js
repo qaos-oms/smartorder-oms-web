@@ -10,9 +10,25 @@ function getJwtSecret() {
 }
 
 /**
- * Verifies the Bearer access JWT and attaches the active user record to req.user.
+ * Verifies the Bearer access JWT (or DS_SERVICE_API_KEY for Streamlit)
+ * and attaches the active user record to req.user.
  */
 async function authenticateJWT(req, res, next) {
+  // 1. Cek API Key khusus untuk service Data Science (Streamlit)
+  const apiKey = req.headers['x-api-key'];
+  const dsApiKey = process.env.DS_SERVICE_API_KEY;
+  if (apiKey && dsApiKey && apiKey === dsApiKey) {
+    req.user = {
+      id: 'ds-service',
+      username: 'Streamlit Dashboard',
+      email: 'admin@qaoskreasi.id',
+      role: 'ADMIN',
+      is_active: true,
+    };
+    return next();
+  }
+
+  // 2. Kalau tidak pakai API Key, lanjut ke pengecekan Bearer JWT biasa
   const authHeader = req.headers.authorization || '';
   if (!authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ message: 'Token autentikasi tidak ditemukan.' });
